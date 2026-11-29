@@ -3,7 +3,7 @@
 **Proyecto:** Quesada Abogados CRM
 **Naturaleza del Documento:** Fuente Maestra Consolidada 06 de 06 — **EXCLUSIVAMENTE INFORMATIVA Y NO NORMATIVA**
 **Estado:** APROBADO POR DIRECCIÓN
-**Trazabilidad:** Construido a partir del Registro Canónico Aprobado (`00_MASTER_INDEX.md`), la resolución `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` para el estado formal de Fabric V1, y las fuentes informativas del proyecto: `20260809_resolucion_estado_actual_proyecto_y_hoja_ruta_supabase.md` (secciones de estado, porcentajes y diagnóstico histórico), `fabricroadmap.txt`, `hojaruta_4semseptiembre.txt`, `30 mejorasQCC.txt`, `QCC_15_mejoras_futuras.txt` y `AMPLIACIONQCC.txt`.
+**Trazabilidad:** Construido a partir del Registro Canónico Aprobado (`00_MASTER_INDEX.md`), la resolución `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` para el estado formal de Fabric V1, la resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` para la ampliación post-FCP, y las fuentes informativas del proyecto: `20260809_resolucion_estado_actual_proyecto_y_hoja_ruta_supabase.md` (secciones de estado, porcentajes y diagnóstico histórico), `fabricroadmap.txt`, `hojaruta_4semseptiembre.txt`, `30 mejorasQCC.txt`, `QCC_15_mejoras_futuras.txt` y `AMPLIACIONQCC.txt`.
 
 ---
 
@@ -11,7 +11,7 @@
 
 La presente Fuente Maestra posee un carácter **ESTRICTAMENTE INFORMATIVO, DIAGNÓSTICO Y DE HOJA DE RUTA**.
 
-1. **Ausencia de Autoridad Normativa:** Este documento no crea autoridad normativa por sí mismo, no contiene decisiones vinculantes, no crea nuevos identificadores canónicos (`GOV`, `DEV`, `GIT`, `FAB`, `SEC`, `ARCH`, `DATA`, `UI`, `DOC`, `KNOW`, `OPS`, `WEB`, `QCC`, `SITE`, `TWIN`) ni altera ninguna de las 71 decisiones normativas aprobadas en el Registro Canónico (`00_MASTER_INDEX.md`).
+1. **Ausencia de Autoridad Normativa:** Este documento no crea autoridad normativa por sí mismo, no contiene decisiones vinculantes, no crea nuevos identificadores canónicos (`GOV`, `DEV`, `GIT`, `FAB`, `SEC`, `ARCH`, `DATA`, `UI`, `DOC`, `KNOW`, `OPS`, `WEB`, `QCC`, `SITE`, `TWIN`) ni altera ninguna de las 72 decisiones normativas aprobadas en el Registro Canónico (`00_MASTER_INDEX.md`).
 2. **Propósito:** Consolidar el inventario de estado técnico, las métricas históricas de madurez, los diagnósticos de componentes, el estado histórico de programas de desarrollo (Fabric Closure Program), los roadmaps aún evolutivos (Universal Web Twin, catálogos de mejoras QCC) y las divergencias documentales detectadas entre la normativa histórica y la evolución del código.
 3. **Interpretación:** Ninguna cifra, porcentaje, fase de roadmap o diagnóstico técnico contenido en esta Fuente Maestra puede interpretarse como una regla de arquitectura ni como una obligación de desarrollo.
 
@@ -102,6 +102,24 @@ Estado de referencia al 7 de noviembre de 2026:
 - Etapa post-FCP: **OPERACIONALIZACIÓN / PRODUCTIVIDAD / AUTOMATIZACIÓN / REDUCCIÓN DE INTERVENCIÓN MANUAL**.
 
 La numeración FCP se conserva como trazabilidad histórica. La evolución posterior no implica crear automáticamente `FCP-13`.
+
+#### Evolución post-FCP — Work Order Factory (WOF) · AUTORIZADA EL 29/11/2026
+
+La resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` (`FAB-004`) aprueba iniciar WOF, integrar Gemini y reforzar DAG/Self-Healing sin reabrir FCP/P0. **Autorización de desarrollo ≠ implementación o cierre acreditado.** La primera actuación ordenada es `FAB-WOF-00`, auditoría de capacidades en solo lectura sobre código y ejecuciones activas, con infraestructura estable y entorno aislado. Los carriles Knowledge, IT, Email y QCC/Mercurio deben continuar; WOF constituye el quinto carril, aislado y con promoción progresiva.
+
+| Fase | Entregable y gate principal |
+|---|---|
+| WOF-00 | Auditoría de baseline, contratos, DAG, recovery, router, ledger y recursos; reutilización, riesgos y superficies. |
+| WOF-01 | Contrato/validación WO, estados, autorización, idempotencia y compatibilidad. |
+| WOF-02 | Context JIT y recuperación trazable con minimización de datos. |
+| WOF-03 | Adapter Gemini, benchmark, generación/revisión WO estructurada en sombra. |
+| WOF-04 | Generación/validación DAG, ownership, dependencias y asignación gobernada. |
+| WOF-05 | Ejecución y encadenamiento de WO autorizadas vía Fabric/Runner. |
+| WOF-06 | Diagnóstico, clasificación, reanudación selectiva y WO-FIX con presupuesto. |
+| WOF-07 | Memoria operativa, patrones validados, métricas y reutilización interproyecto. |
+| WOF-08 | Pilotos, regresión, pruebas de fallos y concurrencia, compatibilidad, rollback y cierre formal. |
+
+Planificación inicial ajustable tras WOF-00 sin alterar objetivos ni invariantes de `FAB-004`. No se afirma ejecución ni cierre de ninguna fase sin evidencia. Métricas contra baseline WOF-00: tiempo hasta WO ejecutable y cierre, intervenciones manuales, recuperaciones válidas, reejecuciones evitadas, éxito al primer intento, coste, throughput y regresiones. La fuente normativa y criterios de aceptación se consolidan en `01`, decisión `FAB-004`.
 
 ### 2. Universal Web Twin Program (UWT)
 
@@ -210,6 +228,10 @@ Las siguientes divergencias son **informativas**. No modifican por sí mismas la
 
 
 
+
+11. **Fabric V1 y ampliación post-FCP WOF/Gemini/DAG/Self-Healing — FORMALIZADOS**
+   - `FAB-003` mantiene el cierre FCP-1…12/P0 y el servicio gobernado. `FAB-004` (`20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md`) autoriza la ampliación; no presume ejecutadas sus fases, ni integrado Gemini, ni acreditada la recuperación general.
+   - Primera actuación `FAB-WOF-00`; preservar continuidad y aislamiento de carriles.
 
 ---
 
