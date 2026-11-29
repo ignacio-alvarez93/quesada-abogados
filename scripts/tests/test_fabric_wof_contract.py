@@ -7,7 +7,10 @@ _validate_spec`/`_build_manifest_data` and `runner_pipeline.parse_manifest`
 against an ephemeral `git init` repository (the Runner tests' `_make_repo`)
 and a Work Order file the TEST writes under a temporary directory; no
 provider is invoked, nothing is submitted to the Director and nothing is
-executed. Nothing here is skipped.
+executed. The only Director entry point called is `submit_and_run` with a
+non-existent worktree, which the Director refuses before creating any state;
+a recording transport double proves zero resolver/executor calls. Nothing
+here is skipped.
 """
 
 import ast
@@ -852,14 +855,18 @@ class NativeCompatibilityTests(unittest.TestCase):
 
     def _manifest(self, spec, name="work_order.md"):
         """Mirrors `_submit`'s own steps without submitting: the Director's
-        type validation, its byte-exact UTF-8 persistence rule, its native
-        manifest builder and `parse_manifest`."""
+        type validation, its worktree resolution from `spec.worktree` (never a
+        substituted fixture path), its byte-exact UTF-8 persistence rule, its
+        native manifest builder and `parse_manifest`. A spec whose worktree
+        does not resolve is the Director's refusal, exercised separately."""
         self.service._validate_spec(spec)
+        top = rp.git_toplevel(spec.worktree)
+        self.assertIsNotNone(top, f"fixture spec must target an existing git worktree: {spec.worktree}")
         normalized = spec.work_order_text if spec.work_order_text.endswith("\n") else spec.work_order_text + "\n"
         self.assertEqual(normalized, spec.work_order_text)
         path = self.orders / name
         path.write_bytes(normalized.encode("utf-8"))
-        data = self.service._build_manifest_data("wof01a-fixture", "w1", spec, self.top, path)
+        data = self.service._build_manifest_data("wof01a-fixture", "w1", spec, top, path)
         json.dumps(data, ensure_ascii=False)
         return rp.parse_manifest(data, self.tmp, self_worktree=Path(__file__).resolve().parents[2], registered_providers=KNOWN)
 
@@ -918,12 +925,56 @@ class NativeCompatibilityTests(unittest.TestCase):
         with self.assertRaises(rp.ManifestError) as ctx:
             self._manifest(spec)
         self.assertEqual({e["code"] for e in ctx.exception.errors}, {"UNKNOWN_PROVIDER"})
-        # Worktree existence is the Runner's decision too.
-        missing = make_read_only_policy(worktree=str(self.tmp / "missing"))
+        # Worktree existence is native too: WOF validates the reference only
+        # structurally and passes it through unaltered.
+        missing_path = self.tmp / "missing"
+        missing = make_read_only_policy(worktree=str(missing_path))
+        self.assertEqual(wof.validate_draft(draft, missing).status, wof.STATUS_VALID)
         spec = wof.project_authorized_spec(draft, missing, make_auth(draft, missing))
+        self.assertEqual(spec.worktree, str(missing_path))
+        self.assertFalse(missing_path.exists())
+        # Director authority: `submit_and_run` refuses in `_submit` before any
+        # directory, manifest, resolver or executor is touched.
+        transport_calls = []
+
+        def recording_transport(*args, **kwargs):
+            transport_calls.append((args, kwargs))
+            raise AssertionError("provider transport must not be reached")
+
+        guarded = fd.FabricDirectorService(
+            state_root=self.tmp / "guarded-state", factory_root=self.tmp / "guarded-factory",
+            director_root=self.tmp / "guarded-director", registered_providers=KNOWN,
+            provider_resolver=recording_transport, executor=recording_transport,
+        )
+        with self.assertRaises(fd.DirectorError) as ctx:
+            guarded.submit_and_run(spec)
+        self.assertEqual(ctx.exception.code, "INVALID_WORKTREE")
+        self.assertIn(str(missing_path), ctx.exception.message)
+        self.assertEqual(transport_calls, [])
+        for root in ("guarded-state", "guarded-factory", "guarded-director"):
+            self.assertFalse((self.tmp / root).exists(), root)
+        # Runner authority: a manifest carrying the same unaltered reference
+        # is refused by `parse_manifest` with the native code.
+        path = self.orders / "missing.md"
+        path.write_bytes(spec.work_order_text.encode("utf-8"))
+        data = self.service._build_manifest_data("wof01a-fixture", "w1", spec, Path(spec.worktree), path)
+        self.assertEqual(data["workers"][0]["worktree"], str(missing_path))
         with self.assertRaises(rp.ManifestError) as ctx:
-            self._manifest(spec, "missing.md")
-        self.assertIn("INVALID_WORKTREE", {e["code"] for e in ctx.exception.errors})
+            rp.parse_manifest(data, self.tmp, self_worktree=Path(__file__).resolve().parents[2], registered_providers=KNOWN)
+        refusals = [e for e in ctx.exception.errors if e["code"] == "INVALID_WORKTREE"]
+        self.assertEqual(len(refusals), 1)
+        self.assertIn(str(missing_path), refusals[0]["message"])
+
+    def test_manifest_helper_uses_the_spec_worktree_not_the_fixture_repo(self):
+        # Regression (FIX1): the helper used to hand `self.top` to the
+        # manifest builder, so `spec.worktree` never reached native checks.
+        other = rp.git_toplevel(_make_repo(self.tmp, "other"))
+        self.assertNotEqual(other, self.top)
+        draft = make_read_only_draft()
+        policy = make_read_only_policy(worktree=str(other))
+        spec = wof.project_authorized_spec(draft, policy, make_auth(draft, policy))
+        worker = self._manifest(spec).workers[0]
+        self.assertEqual(Path(worker.worktree_top), other)
 
 
 # ---------------------------------------------------------------------------
