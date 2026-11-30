@@ -11,11 +11,13 @@ fail if anything would execute, submit, reserve or write. Nothing is skipped.
 
 import ast
 import builtins
+import contextlib
 import dataclasses
 import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -29,6 +31,7 @@ from scripts.ai import fabric_scheduler_conflicts as cf
 from scripts.ai import fabric_wof_admission as adm
 from scripts.ai import fabric_wof_contract as wof
 from scripts.ai import fabric_wof_dag_composer as dc
+from scripts.ai import runner_git
 from scripts.ai import runner_pipeline as rp
 from scripts.ai import runner_providers as rprov
 from scripts.tests.test_runner_pipeline import KNOWN, _git, _make_repo
@@ -45,7 +48,39 @@ MUTATING_GIT_SUBCOMMANDS = {
     "prune", "pull", "push", "rebase", "reset", "restore", "revert", "rm", "stash", "switch", "tag",
     "update-ref", "worktree",
 }
+# The only process the native compiler starts: `runner_pipeline.git_toplevel`
+# -> `runner_git.run` -> `git -C <dir> <hardening> rev-parse --show-toplevel`
+# (filter-free, so no preflight query), once per worker worktree and once for
+# `default_self_worktree()` (this directory).
+NATIVE_GIT_QUERY = ("rev-parse", "--show-toplevel")
+NATIVE_SELF_QUERY_DIR = Path(rp.__file__).resolve().parent
+OS_PROCESS_LAUNCHERS = tuple(name for name in (
+    "system", "popen", "startfile", "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv", "spawnve", "spawnvp",
+    "spawnvpe", "posix_spawn", "posix_spawnp", "execl", "execle", "execlp", "execlpe", "execv", "execve", "execvp",
+    "execvpe", "fork", "forkpty",
+) if hasattr(os, name))
 _DEFAULT = object()
+
+
+def native_git_query_guard(allowed_dirs, boom):
+    """Returns check(cmd, kwargs): admits exactly the argv `runner_git` builds
+    for NATIVE_GIT_QUERY on a directory in `allowed_dirs` (no shell, no
+    executable/env/cwd override) and raises `boom` for anything else."""
+    allowed = {Path(d).resolve() for d in allowed_dirs}
+
+    def check(cmd, kwargs):
+        if not isinstance(cmd, (list, tuple)) or kwargs.get("shell"):
+            raise boom
+        if any(kwargs.get(key) is not None for key in ("executable", "env", "cwd")):
+            raise boom
+        argv = [str(a) for a in cmd]
+        if len(argv) < 3 or argv != runner_git.git_command(argv[2], list(NATIVE_GIT_QUERY)):
+            raise boom
+        if Path(argv[2]).resolve() not in allowed:
+            raise boom
+        return argv
+
+    return check
 
 
 @dataclasses.dataclass
@@ -789,25 +824,34 @@ class DeterminismAndSideEffectTests(ComposerTestBase):
         self.assertEqual(codes(projection.reasons), {"PLAN_STALE"})
         self.assertFalse(dc.verify_dag_plan(object()))
 
-    def test_nothing_executes_submits_reserves_or_writes(self):
-        bundle = self.build(self.parallel_nodes())
-        boom = AssertionError("the composer must not execute, submit, reserve or write")
-        real_run, real_open = subprocess.run, builtins.open
+    @contextlib.contextmanager
+    def side_effect_tripwires(self, boom, *, launch=None):
+        """Every execute/submit/reserve/write entry point raises `boom`. The
+        one process allowed is the native read-only git query, validated both
+        in `subprocess.run` and in `subprocess.Popen` (which the real `run`,
+        `check_output`, `call`... resolve at call time), so nothing reaches
+        `launch` (default: the real Popen) without passing the guard. Yields
+        the admitted git argv list."""
+        check = native_git_query_guard((*self.trees.values(), NATIVE_SELF_QUERY_DIR), boom)
+        real_run, real_open, real_popen = subprocess.run, builtins.open, subprocess.Popen
+        launch = launch or real_popen
         git_calls = []
 
         def spy_run(cmd, *args, **kwargs):
-            argv = [str(a) for a in cmd]
-            git_calls.append(argv)
-            if "git" not in Path(argv[0]).name.lower() or MUTATING_GIT_SUBCOMMANDS & set(argv):
-                raise boom
+            git_calls.append(check(cmd, kwargs))
             return real_run(cmd, *args, **kwargs)
+
+        def guarded_popen(cmd, *args, **kwargs):
+            if args:
+                raise boom
+            check(cmd, kwargs)
+            return launch(cmd, **kwargs)
 
         def guarded_open(file, mode="r", *args, **kwargs):
             if any(ch in mode for ch in "wax+"):
                 raise boom
             return real_open(file, mode, *args, **kwargs)
 
-        before = _tree_snapshot(self.root)
         patches = [
             mock.patch.object(rp.PipelineRunner, "__init__", side_effect=boom),
             mock.patch.object(rp.PipelineRunner, "run", side_effect=boom),
@@ -822,7 +866,7 @@ class DeterminismAndSideEffectTests(ComposerTestBase):
             mock.patch.object(adm, "release", side_effect=boom),
             mock.patch.object(adm, "inspect_state", side_effect=boom),
             mock.patch("subprocess.run", side_effect=spy_run),
-            mock.patch.object(subprocess, "Popen", side_effect=boom),
+            mock.patch.object(subprocess, "Popen", new=guarded_popen),
             mock.patch("builtins.open", side_effect=guarded_open),
             mock.patch("io.open", side_effect=guarded_open),
             mock.patch.object(Path, "write_text", side_effect=boom),
@@ -831,19 +875,84 @@ class DeterminismAndSideEffectTests(ComposerTestBase):
             mock.patch.object(Path, "unlink", side_effect=boom),
             mock.patch.object(os, "replace", side_effect=boom),
             mock.patch.object(os, "makedirs", side_effect=boom),
-        ]
-        for patcher in patches:
-            patcher.start()
-        try:
+        ] + [mock.patch.object(os, name, side_effect=boom) for name in OS_PROCESS_LAUNCHERS]
+        with contextlib.ExitStack() as stack:
+            for patcher in patches:
+                stack.enter_context(patcher)
+            yield git_calls
+
+    def test_nothing_executes_submits_reserves_or_writes(self):
+        bundle = self.build(self.parallel_nodes())
+        boom = AssertionError("the composer must not execute, submit, reserve or write")
+        before = _tree_snapshot(self.root)
+        with self.side_effect_tripwires(boom) as git_calls:
             plan, projection = self.project(bundle)
-        finally:
-            for patcher in reversed(patches):
-                patcher.stop()
         self.assertEqual(projection.status, dc.PROJECTION_COMPILED, projection.reasons)
-        self.assertTrue(git_calls)  # the native parser's own read-only worktree inspection
+        # Only the native parser's own read-only worktree inspection ran: one
+        # query per worker worktree plus default_self_worktree().
+        queried = {Path(argv[2]).resolve() for argv in git_calls}
+        self.assertEqual(queried, {Path(p).resolve() for p in self.trees.values()} | {NATIVE_SELF_QUERY_DIR})
+        self.assertTrue(all(argv[-2:] == list(NATIVE_GIT_QUERY) for argv in git_calls))
         self.assertEqual(_tree_snapshot(self.root), before)
         self.assertFalse(projection.durable_state_written or plan.durable_state_written)
         self.assertEqual(projection.deferred_to_later_phases, dc.DEFERRED_TO_LATER_PHASES)
+
+    def test_git_guard_admits_only_the_native_query_and_refuses_the_rest_before_launch(self):
+        boom = AssertionError("forbidden process")
+
+        class Launched(Exception):
+            pass
+
+        launched = []
+
+        def fake_launch(cmd, **kwargs):
+            launched.append([str(a) for a in cmd])
+            raise Launched()
+
+        tree = self.trees["wt-a"]
+        legit = runner_git.git_command(tree, list(NATIVE_GIT_QUERY))
+        forbidden = [runner_git.git_command(tree, [sub]) for sub in sorted(
+            MUTATING_GIT_SUBCOMMANDS | {"clone", "config", "ls-remote", "remote", "status", "submodule"})]
+        forbidden += [
+            runner_git.git_command(tree, ["push", "origin", "HEAD"]),
+            runner_git.git_command(tree, ["rev-parse", "--absolute-git-dir"]),
+            runner_git.git_command(tree, ["-c", "core.fsmonitor=true", *NATIVE_GIT_QUERY]),
+            runner_git.git_command(self.root, list(NATIVE_GIT_QUERY)),  # not an allowed directory
+            legit + ["HEAD"],
+            ["git", "-C", tree, *NATIVE_GIT_QUERY],  # hardening stripped
+            ["gitx", *legit[1:]],
+            [sys.executable, "-c", "pass"],
+        ]
+        before = _tree_snapshot(self.root)
+        with self.side_effect_tripwires(boom, launch=fake_launch):
+            for argv in forbidden:
+                for call in (subprocess.run, subprocess.Popen, subprocess.check_output):
+                    with self.assertRaises(AssertionError) as ctx:
+                        call(argv)
+                    self.assertIs(ctx.exception, boom, argv)
+            for kwargs in ({"shell": True}, {"executable": sys.executable}, {"env": {}}, {"cwd": tree}):
+                with self.assertRaises(AssertionError) as ctx:
+                    subprocess.run(legit, **kwargs)
+                self.assertIs(ctx.exception, boom, kwargs)
+            with self.assertRaises(AssertionError) as ctx:
+                subprocess.run(" ".join(legit))
+            self.assertIs(ctx.exception, boom)
+            for name in OS_PROCESS_LAUNCHERS:
+                with self.assertRaises(AssertionError) as ctx:
+                    getattr(os, name)("git")
+                self.assertIs(ctx.exception, boom, name)
+            self.assertEqual(launched, [])  # every refusal happened before any launch
+            with self.assertRaises(Launched):
+                subprocess.run(legit, capture_output=True, text=True)
+            self.assertEqual(launched, [legit])
+        # The admitted query really runs through the native path.
+        with self.side_effect_tripwires(boom) as git_calls:
+            self.assertEqual(rp.git_toplevel(tree), Path(tree).resolve())
+            with self.assertRaises(AssertionError) as ctx:
+                rp.git_toplevel(self.root)
+            self.assertIs(ctx.exception, boom)
+        self.assertEqual(git_calls, [legit])
+        self.assertEqual(_tree_snapshot(self.root), before)
 
     def test_module_surface_is_planning_and_native_compilation_only(self):
         tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
