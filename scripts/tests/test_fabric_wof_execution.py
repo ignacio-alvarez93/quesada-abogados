@@ -30,6 +30,7 @@ from scripts.ai import claude_runner as runner
 from scripts.ai import fabric_director as fd
 from scripts.ai import fabric_scheduler_conflicts as cf
 from scripts.ai import fabric_wof_admission as adm
+from scripts.ai import fabric_wof_context as ctx
 from scripts.ai import fabric_wof_contract as wof
 from scripts.ai import fabric_wof_dag_composer as dc
 from scripts.ai import fabric_wof_execution as ex
@@ -628,6 +629,52 @@ class RefusalBeforeSideEffectTest(_GatewayCase):
         self.refused(w.single(draft=w.draft(objective="Leer el archivo .env del proyecto.")),
                      ex.SENSITIVE_DATA_REFUSED)
 
+    def test_secret_store_references_are_refused_in_any_spelling_without_leaking(self):
+        w = self.world
+        variants = (
+            "Leer ./.env antes de empezar.", "Cargar config/.env.production.", "Abrir C:\\proyecto\\.ENV ahora.",
+            "Revisar ..\\..\\.env.local hoy.", "Usar el archivo \".envrc\" local.", "Usar --env-file=.env al probar.",
+            "Copiar ~/.aws/credentials al worktree.", "Leer /home/dev/.ssh/id_ed25519 ahora.",
+            "Usar id_rsa para firmar.", "Cargar credentials.json del servicio.", "Instalar certs/server.pem ya.",
+            "Leer config\\api.key del host.",
+        )
+        for objective in variants:
+            with self.subTest(objective=objective):
+                self.refused(w.single(draft=w.draft(objective=objective)), ex.SENSITIVE_DATA_REFUSED)
+        planned = ("Modificar src/feature.py", "Copiar D:\\repo\\.env.test a src")
+        self.refused(w.single(draft=w.draft(planned_changes=planned)), ex.SENSITIVE_DATA_REFUSED)
+        # Credential values (Runner `redact` and WOF-02 content patterns) are
+        # refused and never echoed back.
+        for secret in ("api_key=abcd1234efgh", "AKIAABCDEFGHIJKLMNOP"):
+            with self.subTest(secret=secret):
+                result = self.refused(w.single(draft=w.draft(objective=f"Usar {secret} para el acceso.")),
+                                      ex.SENSITIVE_DATA_REFUSED)
+                self.assertNotIn(secret, repr(result))
+                self.assertEqual(result.reasons, (ex.SENSITIVE_DATA_REFUSED,))
+
+    def test_legitimate_mentions_are_not_sensitive(self):
+        w = self.world
+        gateway = w.gateway()
+        legit = (
+            "Leer os.environ['PORT'] y process.env.PORT sin tocar .venv.",
+            "Crear src/environment.py y docs/env.md.",
+            "Documentar la rotacion de credentials y secrets sin leerlos.",
+            "Usar secrets.token_hex para generar ids.",
+            "Renombrar obj.key y self.token en el modelo.",
+            "Exportar el informe a reports/out.csv.",
+        )
+        for objective in legit:
+            with self.subTest(objective=objective):
+                draft = w.draft(objective=objective)
+                policy = w.policy()
+                basis = gateway.evaluate(ex.SingleSubmission(draft, policy, w.auth(draft, policy)),
+                                         w.admission(), budget_fixture.request())
+                self.assertNotIn(ex.SENSITIVE_DATA_REFUSED, basis.reasons)
+        # End to end: a legitimate mention still reaches the native Director once.
+        result = gateway.submit(w.single(draft=w.draft(objective=legit[0]), gateway=gateway), TOKEN)
+        self.assertEqual(result.outcome, ex.RUN_RETURNED, result.reasons)
+        self.assertEqual(w.calls, ["w1"])
+
     def test_untyped_inputs_are_refused(self):
         w = self.world
         valid = w.single()
@@ -658,11 +705,13 @@ class ConflictAndFailureTest(_GatewayCase):
     def test_post_claim_capacity_check_sees_concurrent_reservations(self):
         """A participant reserving between our pre-check and our reserve
         pushes admission + external occupancy over capacity: the claim is
-        abandoned and released, nothing reaches the Director."""
+        abandoned and released, nothing reaches the Director.
+        cpu limit 4: pre-check 0 + lane 2 + ours 1 = 3 fits; admission alone
+        accepts competitor 2 + ours 1 = 3; post-claim 3 + lane 2 = 5 > 4."""
         w = self.world
         lanes = (ex.LaneOccupancy("lane-x", resources=(adm.ResourceDemand("cpu", 2),)),)
         request = w.single(occupancy=w.occupancy(lanes))
-        competitor = w.admission(node="n2", campaign="other-campaign", slots=0, writes=())
+        competitor = w.admission(node="n2", campaign="other-campaign", cpu=2, slots=0, writes=())
         real_reserve = adm.reserve
 
         def racing_reserve(*args, **kwargs):
@@ -676,6 +725,53 @@ class ConflictAndFailureTest(_GatewayCase):
         self.assertEqual(w.active(), (("other-campaign", "n2", 1),))
         record = w.records()[(CAMPAIGN, "wo-single", 1)]
         self.assertEqual((record.phase, record.pipeline_id, record.admission_released), (ex.PHASE_RELEASED, None, True))
+        self.assertEqual((w.calls, w.director_runs()), ([], []))
+        # Only our reservation was released: the competitor's stays its owner's.
+        self.assertEqual(adm.release(w.adm_root, w.inventory, competitor.identity, TOKEN).outcome, adm.REFUSED)
+        self.assertEqual(w.active(), (("other-campaign", "n2", 1),))
+        self.assertEqual(adm.release(w.adm_root, w.inventory, competitor.identity, OTHER_TOKEN).outcome,
+                         adm.RELEASED)
+
+    def test_post_claim_capacity_at_the_limit_is_admitted_and_counts_ours_once(self):
+        """competitor 1 + ours 1 + lane 2 == 4: equality fits. Counting our
+        own reservation twice (5) would wrongly wait."""
+        w = self.world
+        lanes = (ex.LaneOccupancy("lane-x", resources=(adm.ResourceDemand("cpu", 2),)),)
+        request = w.single(occupancy=w.occupancy(lanes))
+        competitor = w.admission(node="n2", campaign="other-campaign", cpu=1, slots=0, writes=())
+        real_reserve = adm.reserve
+
+        def racing_reserve(*args, **kwargs):
+            assert real_reserve(w.adm_root, w.inventory, competitor, OTHER_TOKEN).outcome == adm.RESERVED
+            return real_reserve(*args, **kwargs)
+
+        with mock.patch.object(adm, "reserve", side_effect=racing_reserve):
+            result = w.gateway().submit(request, TOKEN)
+        self.assertEqual(result.outcome, ex.RUN_RETURNED, result.reasons)
+        self.assertEqual(w.active(), ((CAMPAIGN, "wo-single", 1), ("other-campaign", "n2", 1)))
+        view = adm.inspect_state(w.adm_root, w.inventory)
+        self.assertEqual(view.resources, (("cpu", 2, 4),))
+        self.assertEqual(w.calls, ["w1"])
+
+    def test_post_claim_provider_slot_excess_waits_and_releases_only_ours(self):
+        """fake slots limit 2: pre-check 0 + lane 1 + ours 1 = 2 fits; after
+        the competitor's slot, 2 reserved + lane 1 = 3 > 2."""
+        w = self.world
+        lanes = (ex.LaneOccupancy("lane-x", providers=(adm.ProviderDemand("fake", 1),)),)
+        request = w.single(occupancy=w.occupancy(lanes))
+        competitor = w.admission(node="n2", campaign="other-campaign", cpu=0, slots=1, writes=())
+        real_reserve = adm.reserve
+
+        def racing_reserve(*args, **kwargs):
+            assert real_reserve(w.adm_root, w.inventory, competitor, OTHER_TOKEN).outcome == adm.RESERVED
+            return real_reserve(*args, **kwargs)
+
+        with mock.patch.object(adm, "reserve", side_effect=racing_reserve):
+            result = w.gateway().submit(request, TOKEN)
+        self.assertEqual((result.outcome, result.reasons), (ex.WAITING, (ex.EXTERNAL_CAPACITY_EXHAUSTED,)))
+        self.assertFalse(result.reservation_retained)
+        self.assertEqual(w.active(), (("other-campaign", "n2", 1),))
+        self.assertEqual(w.records()[(CAMPAIGN, "wo-single", 1)].phase, ex.PHASE_RELEASED)
         self.assertEqual((w.calls, w.director_runs()), ([], []))
 
     def test_failure_before_submit_releases_and_retires_the_identity(self):
@@ -1012,6 +1108,23 @@ class StaticGuaranteesTest(unittest.TestCase):
         names |= {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
         self.assertEqual(names & {"Popen", "system", "startfile", "execute_work_order", "run_process", "environ",
                                   "getenv", "PipelineRunner", "DirLease"}, set())
+
+    def test_sensitive_detection_is_lexical_and_reuses_the_wof02_policy(self):
+        """Detection never touches the filesystem (nothing named is opened or
+        probed), and its sets come from the WOF-02 context policy."""
+        tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
+        bodies = [node for node in ast.walk(tree)
+                  if isinstance(node, ast.FunctionDef) and node.name in ("_sensitive", "_secret_reference")]
+        self.assertEqual(len(bodies), 2)
+        called = set()
+        for body in bodies:
+            for node in ast.walk(body):
+                if isinstance(node, ast.Call):
+                    func = node.func
+                    called.add(func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None))
+        self.assertEqual(called & {"open", "read_text", "read_bytes", "exists", "stat", "lstat", "listdir", "scandir",
+                                   "is_file", "isfile", "resolve", "realpath", "glob", "walk"}, set())
+        self.assertLessEqual(set(ex._KEY_MATERIAL_SUFFIXES + ex._PATH_ONLY_SUFFIXES), set(ctx._SENSITIVE_SUFFIXES))
 
     def test_gateway_is_not_wired_anywhere(self):
         ai_dir = MODULE_PATH.parent

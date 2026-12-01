@@ -43,12 +43,22 @@ Authority (fail closed, refused BEFORE any side effect)
   invalid projections, unknown ownership (a worktree that is not a declared
   project root), write scopes not covered by the reserved write claims,
   providers without a reserved slot, understated DAG demands and
-  credential-shaped text (Runner's own `redact` patterns, `.env` references)
-  are refused.
+  credential-shaped text (Runner's own `redact` patterns, WOF-02 content
+  patterns) or references to secret stores (`.env` family, WOF-02 sensitive
+  segments and key-material suffixes, `credentials.json`-style files, in
+  relative, absolute or `\\`-separated spelling) are refused. Detection is
+  lexical over the projected spec: nothing it names is ever opened, and the
+  refusal carries only the code.
 * External lanes not integrated with the shared admission root are only host
   DATA (`ExternalOccupancy`: complete, short-lived, declared ids). Their
   units are added conservatively to the admission usage both before and
-  after reserving; their write claims must not touch ours. Missing, stale,
+  after reserving; their write claims must not touch ours. The post-reserve
+  check reads every active admission reservation (ours exactly once, every
+  other participant's included) plus the snapshot, so of two cooperating
+  participants racing on the same snapshot the later one always sees the
+  earlier (both may back off: safe, not live). External units are NOT part
+  of admission's atomic decision: a lane that grows after its snapshot is
+  not excluded, and no second read removes that race. Missing, stale,
   incomplete or undeclared data denies execution. No global exclusion
   against non-cooperating lanes is claimed (`global_exclusion_claimed` is
   constant False), and their roots are never opened.
@@ -133,6 +143,7 @@ try:
     from scripts.ai import fabric_resource_quota_budget as bg
     from scripts.ai import fabric_scheduler_conflicts as cf
     from scripts.ai import fabric_wof_admission as adm
+    from scripts.ai import fabric_wof_context as ctx
     from scripts.ai import fabric_wof_contract as wof
     from scripts.ai import fabric_wof_dag_composer as dc
     from scripts.ai import fabric_wof_usage as usage
@@ -146,6 +157,7 @@ except ImportError:  # pragma: no cover - direct script execution
     import fabric_resource_quota_budget as bg  # type: ignore[no-redef]
     import fabric_scheduler_conflicts as cf  # type: ignore[no-redef]
     import fabric_wof_admission as adm  # type: ignore[no-redef]
+    import fabric_wof_context as ctx  # type: ignore[no-redef]
     import fabric_wof_contract as wof  # type: ignore[no-redef]
     import fabric_wof_dag_composer as dc  # type: ignore[no-redef]
     import fabric_wof_usage as usage  # type: ignore[no-redef]
@@ -324,7 +336,18 @@ _SAFE_ID_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}")
 _LABEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}")
 # Exactly the shape `FabricDirectorService._generate_pipeline_id` produces.
 _PIPELINE_ID_RE = re.compile(r"fdb-[0-9a-z-]{1,60}")
-_ENV_FILE_RE = re.compile(r"(?i)(?:^|[\\/=:'\"])\.env(?:$|[.\\/'\"])")
+# Lexical secret-reference detection (never opens what it names). Tokens are
+# split on whitespace, quoting, assignment and list punctuation (":" too, so a
+# drive letter or URL scheme separates), then into `/` or `\` segments.
+_TOKEN_SPLIT_RE = re.compile(r"[\s=,;:'\"`()<>\[\]{}|]+")
+_PATH_SEP_RE = re.compile(r"[\\/]+")
+# WOF-02 `_SENSITIVE_SUFFIXES` restricted to key material: data-export
+# suffixes are sensitive as context ORIGINS, not as words in a Work Order.
+# `.key` / `.token` also name attributes (`obj.key`), so they need a path.
+_KEY_MATERIAL_SUFFIXES = (".holded-token", ".jks", ".kdbx", ".keystore", ".p12", ".pem", ".pfx", ".ppk")
+_PATH_ONLY_SUFFIXES = (".key", ".token")
+_SECRET_STEMS = frozenset({"credentials", "secrets"})
+_CONFIG_EXTENSIONS = frozenset({"cfg", "conf", "env", "ini", "json", "properties", "toml", "txt", "xml", "yaml", "yml"})
 _GLOB_CHARS = frozenset("*?[]{}")
 
 _STATE_KEYS = frozenset({"schema", "schema_version", "marker", "generation", "records", "digest"})
@@ -619,19 +642,45 @@ def execution_id_for(pipeline_id: str, worker_id: str) -> str:
     return f"wofx.{digest[:24]}.{digest[24:40]}"
 
 
+def _secret_reference(token: str) -> bool:
+    """One token names a secret store: a dotenv file (`.env`, `.env.*`,
+    `.envrc`), a WOF-02 sensitive segment (`.ssh`, `.aws`, `id_rsa`, ...;
+    the plain words `credentials` / `secrets` only inside a path), a
+    `credentials.json`-style config file or key material. Relative,
+    absolute and `\\`-separated spellings alike; purely lexical."""
+    segments = [s for s in _PATH_SEP_RE.split(token.casefold().rstrip(".")) if s not in ("", ".", "..")]
+    if not segments:
+        return False
+    pathish = _PATH_SEP_RE.search(token) is not None or segments[0].startswith(".")
+    for seg in segments:
+        if seg == ".env" or seg.startswith(".env.") or seg == ".envrc":
+            return True
+        if seg in ctx._SENSITIVE_SEGMENTS and (pathish or seg.startswith("id_")):
+            return True
+        stem, _, ext = seg.partition(".")
+        if stem in _SECRET_STEMS and ext in _CONFIG_EXTENSIONS:
+            return True
+    last = segments[-1]
+    if any(last.endswith(s) and last != s for s in _KEY_MATERIAL_SUFFIXES):
+        return True
+    return pathish and any(last.endswith(s) and last != s for s in _PATH_ONLY_SUFFIXES)
+
+
 def _sensitive(text) -> bool:
-    """Credential-shaped content per the Runner's own `redact` patterns, line
-    by line, after masking the full-length hex identifiers WOF itself
-    renders (digests, baselines); plus any `.env` file reference."""
+    """Credential-shaped content per the Runner's own `redact` patterns and
+    WOF-02's content patterns, line by line, after masking the full-length
+    hex identifiers WOF itself renders (digests, baselines); plus any token
+    referencing a secret store (`_secret_reference`). Only the verdict is
+    returned: callers report a code, never the matched value."""
     if not isinstance(text, str):
         return False
     for line in text.splitlines() or [text]:
-        if _ENV_FILE_RE.search(line):
+        if any(_secret_reference(token) for token in _TOKEN_SPLIT_RE.split(line)):
             return True
         masked = " ".join(
             "0" if _HEX_ID_RE.fullmatch(token.strip("`'\"()[]{}<>,;.")) else token for token in line.split()
         )
-        if availability.redact(masked, limit=len(masked) + 1) != masked:
+        if availability.redact(masked, limit=len(masked) + 1) != masked or ctx._sensitive_content(masked):
             return True
     return False
 
