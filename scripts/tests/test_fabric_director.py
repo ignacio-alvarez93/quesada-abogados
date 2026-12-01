@@ -83,6 +83,24 @@ def _resolver(providers_map):
     return _resolve
 
 
+class SyntheticExecutor:
+    """Default fake executor for every service() built without an explicit
+    one. Without it `PipelineRunner` falls back to the REAL
+    `claude_runner.execute_work_order`, which resolves the REAL provider via
+    `providers.resolve_provider` (bypassing FakeProvider) and can wait on
+    real quota reset hints. Records each request; returns a terminal SUCCESS."""
+
+    def __init__(self):
+        self.requests = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        return runner.WorkOrderResult(
+            state=RS.SUCCESS, exit_code=0, run_id=f"run-synthetic-{len(self.requests)}", evidence_dir=None,
+            work_status="SUCCESS",
+        )
+
+
 class DirectorTestBase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -93,6 +111,26 @@ class DirectorTestBase(unittest.TestCase):
         self.state_root = self.root / "state"
         self.director_root = self.root / "director"
         self.factory_root = self.root / "factory"
+        # Suite-wide detector: records every PipelineRunner that fell back to
+        # the default `claude_runner.execute_work_order` executor. It wraps
+        # construction only (no behavior change) and never replaces the
+        # executor attribute itself, so an external boundary guard on
+        # `execute_work_order` still sees every call.
+        self.default_executor_fallbacks = []
+        original_init = fd.pipeline.PipelineRunner.__init__
+
+        def _detecting_init(runner_self, *args, **kwargs):
+            original_init(runner_self, *args, **kwargs)
+            if runner_self.executor is fd.pipeline.claude_runner.execute_work_order:
+                self.default_executor_fallbacks.append(runner_self.manifest.pipeline_id)
+
+        self.addCleanup(self._assert_no_default_executor_fallback)
+        detector = mock.patch.object(fd.pipeline.PipelineRunner, "__init__", _detecting_init)
+        detector.start()
+        self.addCleanup(detector.stop)
+
+    def _assert_no_default_executor_fallback(self):
+        self.assertEqual(self.default_executor_fallbacks, [], "PipelineRunner fell back to the real executor")
 
     def service(self, *, provider_map=None, executor=None, **kw) -> fd.FabricDirectorService:
         provider_map = provider_map if provider_map is not None else {"claude": FakeProvider("claude")}
@@ -103,8 +141,7 @@ class DirectorTestBase(unittest.TestCase):
         kw.setdefault("registered_providers", KNOWN)
         kw.setdefault("provider_resolver", _resolver(provider_map))
         kw.setdefault("pipeline_runner_options", {"poll_seconds": 0.01, "heartbeat_interval_seconds": None})
-        if executor is not None:
-            kw["executor"] = executor
+        kw["executor"] = executor if executor is not None else SyntheticExecutor()
         return fd.FabricDirectorService(**kw)
 
     def spec(self, **extra) -> fd.DirectorWorkOrderSpec:
@@ -1716,6 +1753,53 @@ class RecoveryTests(DirectorTestBase):
         self.assertEqual(summary.pipeline_id, handle.pipeline_id)
         svc.evidence(handle.pipeline_id)
         svc.decision(handle.pipeline_id)
+
+    # FAB-DAG03-TEST-ISO-FIX1: compatibility runs never reach the real boundary
+
+    def _real_provider_boundary_guard(self):
+        """Records-and-raises guard on the real provider resolver (the route
+        the default executor takes to a real provider). PipelineRunner turns
+        an executor exception into a governed FAILED outcome, so the recorded
+        calls (not the raise) are asserted. `execute_work_order` itself is
+        deliberately NOT patched here so an external guard on it is never
+        shadowed; the setUp fallback detector covers that boundary."""
+        reached = []
+
+        def _reject(*args, **kwargs):
+            reached.append(args)
+            raise AssertionError("real providers.resolve_provider reached from a Director compatibility test")
+
+        patcher = mock.patch.object(fd.pipeline.providers, "resolve_provider", _reject)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return reached
+
+    def test_backward_compatible_run_uses_fake_executor_not_real_boundary(self):
+        reached = self._real_provider_boundary_guard()
+        svc = self.service()
+        self.assertIsInstance(svc.executor, SyntheticExecutor)
+        handle = svc.submit(self.spec())
+        self.assertTrue(handle.validated)
+        summary = svc.run(handle)
+        self.assertEqual(reached, [])
+        self.assertEqual([r.pipeline_id for r in svc.executor.requests], [handle.pipeline_id])
+        self.assertEqual(summary.pipeline_id, handle.pipeline_id)
+        self.assertEqual(summary.worker_state, "SUCCESS")
+        self.assertEqual(summary.work_status, "SUCCESS")
+        self.assertEqual(svc.evidence(handle.pipeline_id).worker_state, "SUCCESS")
+        self.assertEqual(self.default_executor_fallbacks, [])
+
+    def test_recovered_run_uses_fake_executor_not_real_boundary(self):
+        reached = self._real_provider_boundary_guard()
+        svc = self.service()
+        evidence_dir = self._seed_prior("run-r1", state="FAILED")
+        handle = svc.recover(self.recovery_spec())
+        summary = svc.run(handle)
+        self.assertEqual(reached, [])
+        self.assertEqual(len(svc.executor.requests), 1)
+        self.assertEqual(svc.executor.requests[0].resume_from, str(evidence_dir / "work_product.json"))
+        self.assertEqual(summary.worker_state, "SUCCESS")
+        self.assertEqual(self.default_executor_fallbacks, [])
 
     # FCP-FIX-04: completion certification continuity ----------------------
 
