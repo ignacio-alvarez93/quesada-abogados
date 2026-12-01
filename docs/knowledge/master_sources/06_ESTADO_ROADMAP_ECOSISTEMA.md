@@ -3,7 +3,7 @@
 **Proyecto:** Quesada Abogados CRM
 **Naturaleza del Documento:** Fuente Maestra Consolidada 06 de 06 — **EXCLUSIVAMENTE INFORMATIVA Y NO NORMATIVA**
 **Estado:** APROBADO POR DIRECCIÓN
-**Trazabilidad:** Construido a partir del Registro Canónico Aprobado (`00_MASTER_INDEX.md`), la resolución `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` para el estado formal de Fabric V1, la resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` para la ampliación post-FCP, y las fuentes informativas del proyecto: `20260809_resolucion_estado_actual_proyecto_y_hoja_ruta_supabase.md` (secciones de estado, porcentajes y diagnóstico histórico), `fabricroadmap.txt`, `hojaruta_4semseptiembre.txt`, `30 mejorasQCC.txt`, `QCC_15_mejoras_futuras.txt` y `AMPLIACIONQCC.txt`.
+**Trazabilidad:** Construido a partir del Registro Canónico Aprobado (`00_MASTER_INDEX.md`), la resolución `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` para el estado formal de Fabric V1, la resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` para la ampliación post-FCP, la resolución `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` para dogfood y regresión recuperable, y las fuentes informativas del proyecto: `20260809_resolucion_estado_actual_proyecto_y_hoja_ruta_supabase.md` (secciones de estado, porcentajes y diagnóstico histórico), `fabricroadmap.txt`, `hojaruta_4semseptiembre.txt`, `30 mejorasQCC.txt`, `QCC_15_mejoras_futuras.txt` y `AMPLIACIONQCC.txt`.
 
 ---
 
@@ -11,7 +11,7 @@
 
 La presente Fuente Maestra posee un carácter **ESTRICTAMENTE INFORMATIVO, DIAGNÓSTICO Y DE HOJA DE RUTA**.
 
-1. **Ausencia de Autoridad Normativa:** Este documento no crea autoridad normativa por sí mismo, no contiene decisiones vinculantes, no crea nuevos identificadores canónicos (`GOV`, `DEV`, `GIT`, `FAB`, `SEC`, `ARCH`, `DATA`, `UI`, `DOC`, `KNOW`, `OPS`, `WEB`, `QCC`, `SITE`, `TWIN`) ni altera ninguna de las 72 decisiones normativas aprobadas en el Registro Canónico (`00_MASTER_INDEX.md`).
+1. **Ausencia de Autoridad Normativa:** Este documento no crea autoridad normativa por sí mismo, no contiene decisiones vinculantes, no crea nuevos identificadores canónicos (`GOV`, `DEV`, `GIT`, `FAB`, `SEC`, `ARCH`, `DATA`, `UI`, `DOC`, `KNOW`, `OPS`, `WEB`, `QCC`, `SITE`, `TWIN`) ni altera ninguna de las 73 decisiones normativas aprobadas en el Registro Canónico (`00_MASTER_INDEX.md`).
 2. **Propósito:** Consolidar el inventario de estado técnico, las métricas históricas de madurez, los diagnósticos de componentes, el estado histórico de programas de desarrollo (Fabric Closure Program), los roadmaps aún evolutivos (Universal Web Twin, catálogos de mejoras QCC) y las divergencias documentales detectadas entre la normativa histórica y la evolución del código.
 3. **Interpretación:** Ninguna cifra, porcentaje, fase de roadmap o diagnóstico técnico contenido en esta Fuente Maestra puede interpretarse como una regla de arquitectura ni como una obligación de desarrollo.
 
@@ -120,6 +120,31 @@ La resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healin
 | WOF-08 | Pilotos, regresión, pruebas de fallos y concurrencia, compatibilidad, rollback y cierre formal. |
 
 Planificación inicial ajustable tras WOF-00 sin alterar objetivos ni invariantes de `FAB-004`. No se afirma ejecución ni cierre de ninguna fase sin evidencia. Métricas contra baseline WOF-00: tiempo hasta WO ejecutable y cierre, intervenciones manuales, recuperaciones válidas, reejecuciones evitadas, éxito al primer intento, coste, throughput y regresiones. La fuente normativa y criterios de aceptación se consolidan en `01`, decisión `FAB-004`.
+
+#### FAB-005 — Dogfood, Self-Healing y Regresión Recuperable · APROBADA EL 01/12/2026
+
+Fuente: `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md`. Se incorporan 18 casos (10 IT + 8 WOF) como requisitos obligatorios sujetos al triage, no como capacidades acreditadas. P0/P1 se refieren al backlog WOF, no a la campaña P0 histórica. Se preservan WOF-00…08, FAB-003 y FAB-004. La secuencia siguiente es la planificación aprobada en la resolución, no un estado vivo de Git.
+
+Se mantiene la planificación por fases WOF-00…08 establecida en FAB-004. Los DAG siguientes son agrupaciones de ejecución, no una arquitectura alternativa ni una declaración de cierre de fases.
+
+1. **DAG-03, lote 1:** terminar la regresión y consolidación en curso, revisar evidencias y preparar la integración gobernada. No ampliar su alcance por este backlog. El último HEAD conocido al preparar el backlog era `8c48c881edafccca6f0f44cbf1cbd7cbf0b46cba`; nueve suites WOF y Director aceptados, tres suites nativas pendientes de resultado. Este dato es histórico, no una certificación actual.
+2. **WOF-05C:** completar la integración end-to-end de los nueve motores. Sus gates deberán preservar el aislamiento de aceptación, separación entre preview, autorización y ejecución, y evidencia nativa. No activar Gemini real sin configuración, política, presupuesto y benchmark autorizados.
+3. **FAB-WOF-06-IT-DOGFOOD-TRIAGE:** auditoría de solo lectura, ampliada a los 18 casos, antes de implementar DAG-04. Por caso: referencia de evidencia, causa acreditada o hipótesis, contrato, módulo, tests existentes, clasificación REUSE / EXTEND / MISSING / OUT_OF_SCOPE, ownership, dependencias, riesgo, aceptación y propuesta de coste. No modificar código ni otros carriles durante el diagnóstico. Revalidar baseline real; no repetir íntegramente WOF-00 sin necesidad.
+4. **DAG-04:** Advanced Self-Healing y recuperación, en los bloques de la sección 4, sujetos al resultado del triage y a WO autorizadas.
+5. **DAG-05:** WOF-07/08, memoria operativa, métricas, encadenamiento de cierre, benchmark de Gemini en sombra, corpus de los 18 casos, pilotos aislados, regresión y certificación final.
+
+##### Programa DAG-04 — Advanced Self-Healing
+
+| Bloque | Objetivo | Entregable y gate |
+|---|---|---|
+| DAG-04A · Evidence & Acceptance | Identidad, verdict, correlación, checkpoints y gates | Recibos verificables, resultados contradictorios no certificables, aceptación local y conjunta diferenciadas. Incluye identidad LF/CRLF y recuperación de producto cuando proceda. |
+| DAG-04B · Operational Intelligence | Preflight, compatibilidad, ownership, inventario y observabilidad | Diagnóstico accionable bajo identidad real del worker; inventario con cobertura, frescura y conflictos; compatibilidad previa y capacidad gobernada. |
+| DAG-04C · Recovery & WO-FIX | Clasificación, recuperación determinista, fallback, WO-FIX y reanudación | Recuperación selectiva con presupuestos, reconciliación de estados, invalidación de evidencia afectada y tests de regresión; escalado de riesgos o incertidumbre. |
+| DAG-04D · Regression Recovery | Aislamiento, contención, recuperación de pruebas y cierre reutilizable | Recibos por suite, diagnóstico de test bloqueado, contención acreditada, cero llamadas reales en regresión offline y recuperación idempotente. |
+
+A y B podrán desarrollarse en paralelo solo si el triage acredita ownership y contratos desacoplados. C y D consumirán contratos ya integrados o explícitamente fijados, con dependencias reales satisfechas. Una arista de DAG no transfiere automáticamente código entre worktrees. Se definirá un gate conjunto obligatorio sobre un árbol combinado; no se declarará cerrado DAG-04 con pruebas obligatorias pendientes.
+
+El corpus íntegro, las reglas de recuperación y aceptación, las referencias a informes con hashes, las métricas y los límites de autorización están en `01` / `FAB-005`. No se acredita promoción IT ni cierre actual de DAG-03. No se declaran avances de fase ni potencia global sin auditoría.
 
 ### 2. Universal Web Twin Program (UWT)
 
@@ -232,6 +257,10 @@ Las siguientes divergencias son **informativas**. No modifican por sí mismas la
 11. **Fabric V1 y ampliación post-FCP WOF/Gemini/DAG/Self-Healing — FORMALIZADOS**
    - `FAB-003` mantiene el cierre FCP-1…12/P0 y el servicio gobernado. `FAB-004` (`20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md`) autoriza la ampliación; no presume ejecutadas sus fases, ni integrado Gemini, ni acreditada la recuperación general.
    - Primera actuación `FAB-WOF-00`; preservar continuidad y aislamiento de carriles.
+
+12. **Dogfood IT/WOF y regresión recuperable — FORMALIZADOS**
+   - `FAB-005` desarrolla `FAB-004` con 18 requisitos y secuencia DAG-03 → WOF-05C → triage → DAG-04 → DAG-05. Las fases WOF-00…08 se mantienen; no se presume cierre de ninguna fase.
+   - Los informes originales se referencian en `01`; su evidencia primaria no ha sido revalidada aquí. Aceptación y promoción requieren gates propios.
 
 ---
 

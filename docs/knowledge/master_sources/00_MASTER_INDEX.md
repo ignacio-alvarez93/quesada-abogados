@@ -3,7 +3,7 @@
 **Proyecto:** Quesada Abogados CRM
 **Naturaleza del documento:** Índice Maestro, Mapa de Trazabilidad y Registro Canónico de Decisiones Aprobadas
 **Estado:** APROBADO POR DIRECCIÓN
-**Base documental:** Corpus canónico de 45 fuentes del proyecto.
+**Base documental:** Corpus canónico de 46 fuentes del proyecto.
 **Protocolo de consolidación:** `000_PROTOCOLO_CONSOLIDACION_NOTEBOOKLM.md`, exclusivamente metadocumental y sin autoridad normativa sobre el proyecto.
 
 ---
@@ -43,6 +43,7 @@ El cuerpo normativo consolidado del proyecto se estructura inicialmente en seis 
 | `FAB-002` | Fabric como Orquestador Principal y Provider-Neutral | VIGENTE | `20261005_resolucion_fabric_multiproveedor_orquestacion_y_cierre_provider_neutral.md` | `01` |
 | `FAB-003` | Fabric Software Factory V1 — Cierre FCP, Puesta en Servicio Gobernada y Régimen Post-FCP | VIGENTE | `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` | `01` |
 | `FAB-004` | Work Order Factory, Gemini, DAG y Self-Healing — Ampliación Post-FCP de Fabric | VIGENTE | `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` | `01` |
+| `FAB-005` | WOF — Dogfood, Self-Healing y Regresión Recuperable | VIGENTE | `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` | `01` |
 | `SEC-001` | Prohibición de Versionar Secretos, Credenciales y Certificados en Git | VIGENTE | `20260809_resolucion_gobierno_codigo_y_prevencion_deuda_tecnica.md` | `01` |
 
 ## Arquitectura, datos y frontend
@@ -126,15 +127,15 @@ El cuerpo normativo consolidado del proyecto se estructura inicialmente en seis 
 
 # 3. CONTROL DEL REGISTRO
 
-**TOTAL DECISIONES:** 72
-**VIGENTES:** 63
+**TOTAL DECISIONES:** 73
+**VIGENTES:** 64
 **MODIFICADAS:** 8
 **SUPERADAS PARCIALMENTE:** 1
 **CON DUDA:** 0
 
 Comprobación:
 
-`63 + 8 + 1 = 72`
+`64 + 8 + 1 = 73`
 
 ---
 
@@ -179,6 +180,7 @@ Comprobación:
 37. `20261012_resolucion_direccion_tecnica_eficiente_resolutiva_no_divagante_chatgpt.md` → `GOV-003`; desarrolla `GOV-001` y `FAB-001`, complementa `GOV-002` y refuerza `FAB-002`, `GIT-003`, `DEV-002`, `DEV-003` y `DEV-004`
 38. `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` → `FAB-003`; desarrolla `FAB-002`, reafirma `GOV-002`, `GOV-003`, `GIT-003`, `FAB-001` y `SEC-001`, y formaliza el cierre FCP-1…FCP-12 y el régimen post-FCP
 39. `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` → `FAB-004`; desarrolla `FAB-001/002/003`, `GOV-001/002/003`, `GIT-001/003`, `DEV-002/003/004` y `SEC-001`; maestras afectadas `01` y `06`.
+40. `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` → `FAB-005`; desarrolla `FAB-004`, `FAB-003`, `FAB-001/002`, `GOV-001/002/003`, `GIT-001/003`, `DEV-002/003/004` y `SEC-001`; maestras afectadas `01` y `06`.
 
 ---
 
@@ -200,6 +202,7 @@ Comprobación:
 - `FAB-002` → `20261005_resolucion_fabric_multiproveedor_orquestacion_y_cierre_provider_neutral.md`.
 - `FAB-003` → `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md`; desarrolla `FAB-002` y formaliza Fabric Software Factory V1 en servicio gobernado.
 - `FAB-004` → `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md`; desarrolla `FAB-003`, `FAB-002` y `FAB-001`; autoriza WOF, Gemini y la ampliación gobernada de DAG y Self-Healing.
+- `FAB-005` → `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md`; desarrolla `FAB-004` y formaliza 18 casos de dogfood, aceptación y regresión recuperable; conserva `FAB-003`.
 - `SEC-001` → Primaria: `20260809_resolucion_gobierno_codigo_y_prevencion_deuda_tecnica.md`.
 
 ## Arquitectura, datos y frontend
@@ -470,6 +473,8 @@ El cierre de `FCP-1…FCP-12`, la campaña correctiva P0 y la puesta en servicio
 
 La ampliación WOF/Gemini/DAG/Self-Healing queda aprobada por Dirección el 29/11/2026 mediante `FAB-004` (`20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md`). Es evolución post-FCP, conserva `FAB-003` y la continuidad de los carriles activos; no acredita implementación de WOF ni reabre FCP/P0.
 
+El corpus de dogfood IT/WOF y la regresión recuperable quedan aprobados por Dirección el 01/12/2026 mediante `FAB-005` (`20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md`); desarrolla `FAB-004`, mantiene el cierre histórico FCP/P0 y no acredita implementación, cierre de DAG-03 ni promoción de IT.
+
 Las incompatibilidades históricas ya resueltas o modeladas incluyen:
 
 - `DEV-001` → `DEV-002`
@@ -528,7 +533,7 @@ Las resoluciones originales permanecen como archivo normativo e histórico canó
 # ESTADO FINAL
 
 **00_MASTER_INDEX:** APROBADO
-**DECISIONES CANÓNICAS:** 72
+**DECISIONES CANÓNICAS:** 73
 **DIVERGENCIAS DOCUMENTALES ABIERTAS:** 0
 **FUENTES MAESTRAS TEMÁTICAS:** 6
 **PROTOCOLO METADOCUMENTAL:** 1
