@@ -46,7 +46,7 @@ PINNED_SOURCES = {
     "scripts/ai/runner_pipeline.py": "8b1995124f53cd190f310579a56311beea1c1cc9f8890c4c8777280ed0f662ca",
     "scripts/ai/fabric_director_cli.py": "0e992a865669f0a63d29f7b8fb35225878605d54c4971add4d5a581b2d16fc83",
     "scripts/tests/test_runner_pipeline.py": "1129beaaf48ec47d00439747556eb0c0b9630bc191371cdee1380cfc182f96e7",
-    "scripts/tests/test_fabric_director.py": "93f350d24fa4ae392380d39e1fe56cf76fc89902a0a263a1aad4ff2c57f44d58",
+    "scripts/tests/test_fabric_director.py": "b61215f47702a3b02315ecf031900c85bc3bd24366c1878e26d9764b82392aa5",
 }
 WORKFLOW_BASELINE_SHA256 = "853ff0a6820ce296cc52dbf488f298f2dabab143660c2c2d1d4b6166f0fbb7e5"
 NEW_CI_STEP_NAME = "FCP-5A-01 DAG blueprint bridge regression without skipped tests"

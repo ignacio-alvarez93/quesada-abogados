@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -606,36 +607,171 @@ class ClaimRaceTest(_TempDirCase):
         item = self._enqueue(repo)
 
         results = []
+        errors = []
         results_lock = threading.Lock()
         start_barrier = threading.Barrier(2)
 
         def _attempt_claim():
-            start_barrier.wait(timeout=5)
-            lock = queue.QueueLock(self.queue_root)
-            lock.acquire(blocking=True)
             try:
-                outcome = mw._dispatch_cycle_locked(
-                    self.queue_root, lock=lock, free_slot_indices=[0],
-                    in_flight_item_ids=set(), coordinator_run_id=f"run-{uuid.uuid4().hex}",
-                    hostname="host", lease_seconds=60.0,
-                    now=mw._resolve_now(None), pid_alive=lambda pid: True,
-                )
-            finally:
-                lock.release()
-            with results_lock:
-                results.append(outcome)
+                start_barrier.wait(timeout=5)
+                lock = queue.QueueLock(self.queue_root)
+                lock.acquire(blocking=True)
+                try:
+                    outcome = mw._dispatch_cycle_locked(
+                        self.queue_root, lock=lock, free_slot_indices=[0],
+                        in_flight_item_ids=set(), coordinator_run_id=f"run-{uuid.uuid4().hex}",
+                        hostname="host", lease_seconds=60.0,
+                        now=mw._resolve_now(None), pid_alive=lambda pid: True,
+                    )
+                finally:
+                    lock.release()
+                with results_lock:
+                    results.append(outcome)
+            except BaseException as exc:
+                # A dying worker must fail this test loudly, not just shrink
+                # `results` (FAB-DAG03-CI-QUEUE-FIX1).
+                with results_lock:
+                    errors.append("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
 
-        threads = [threading.Thread(target=_attempt_claim) for _ in range(2)]
+        threads = [threading.Thread(target=_attempt_claim, daemon=True) for _ in range(2)]
         for t in threads:
             t.start()
         for t in threads:
-            t.join(timeout=10)
+            t.join(timeout=30)
 
+        self.assertEqual([t.name for t in threads if t.is_alive()], [])
+        self.assertEqual(errors, [])
         claimed_counts = [len(r.claimed) for r in results]
         self.assertEqual(sorted(claimed_counts), [0, 1])
         final_item = queue.load_item(self.queue_root, item.item_id)
         self.assertEqual(final_item.state, queue.QueueState.RUNNING.value)
         self.assertEqual(len(final_item.attempts), 1)
+
+
+class _InterleavingLockHandle:
+    """Wraps a contender's real lock-file handle: records every write and,
+    on its first tell()/fileno() - i.e. after any pre-lock size probe and
+    before the OS lock call - runs `on_probe` exactly once."""
+
+    def __init__(self, fh, on_probe):
+        self._fh = fh
+        self._on_probe = on_probe
+        self.writes = []
+
+    def _fire(self):
+        if self._on_probe is not None:
+            hook, self._on_probe = self._on_probe, None
+            hook()
+
+    def tell(self):
+        position = self._fh.tell()
+        self._fire()
+        return position
+
+    def fileno(self):
+        descriptor = self._fh.fileno()
+        self._fire()
+        return descriptor
+
+    def write(self, data):
+        self.writes.append(bytes(data))
+        return self._fh.write(data)
+
+    def __getattr__(self, name):
+        return getattr(self._fh, name)
+
+
+class QueueLockInitializationRaceTest(_TempDirCase):
+    """FAB-DAG03-CI-QUEUE-FIX1 regression: two handles opening an EMPTY lock
+    file must never write it before holding the OS lock. On Windows, byte-
+    range locks are mandatory, so a contender writing byte 0 after the
+    holder locked it died with PermissionError instead of failing closed."""
+
+    def setUp(self):
+        super().setUp()
+        self.queue_root.mkdir(parents=True)
+        self.lock_path = self.queue_root / queue.LOCK_FILENAME
+        self.lock_path.write_bytes(b"")
+
+    def _assert_reacquirable(self):
+        again = queue.QueueLock(self.queue_root)
+        again.acquire(blocking=False)
+        self.assertTrue(again.is_held)
+        again.release()
+        self.assertFalse(again.is_held)
+
+    def test_holder_locking_empty_file_mid_contender_acquire_fails_contender_closed(self):
+        holder = queue.QueueLock(self.queue_root)
+        hook_errors = []
+        handles = []
+        real_open = open
+
+        def _holder_acquires():
+            try:
+                holder.acquire(blocking=False)
+            except BaseException as exc:
+                hook_errors.append(exc)
+
+        def _open(file, mode="r", *args, **kwargs):
+            fh = real_open(file, mode, *args, **kwargs)
+            if mode == "r+b" and not handles:
+                handles.append(_InterleavingLockHandle(fh, _holder_acquires))
+                return handles[0]
+            return fh
+
+        contender = queue.QueueLock(self.queue_root)
+        try:
+            with patch.object(queue, "open", _open, create=True):
+                with self.assertRaises(queue.QueueLockError):
+                    contender.acquire(blocking=False)
+
+            self.assertEqual(hook_errors, [])
+            self.assertEqual(len(handles), 1)
+            self.assertIsNone(handles[0]._on_probe)  # the interleaving really happened
+            self.assertEqual(handles[0].writes, [])  # nothing written without the lock
+            self.assertTrue(handles[0].closed)
+            self.assertFalse(contender.is_held)
+            self.assertTrue(holder.is_held)
+        finally:
+            holder.release()
+        content = self.lock_path.read_bytes()
+        self.assertTrue(content.startswith(b"\0pid="), content)
+        self._assert_reacquirable()
+
+    def test_empty_file_lock_excludes_contender_before_any_byte_is_written(self):
+        # Diagnostics fail, so the file stays EMPTY while held: exclusion
+        # must come from the OS lock alone (on Windows, a range beyond EOF).
+        holder = queue.QueueLock(self.queue_root)
+        with patch.object(queue.socket, "gethostname", side_effect=OSError("no host")):
+            holder.acquire(blocking=False)
+        try:
+            self.assertEqual(self.lock_path.stat().st_size, 0)
+            contender = queue.QueueLock(self.queue_root)
+            with self.assertRaises(queue.QueueLockError):
+                contender.acquire(blocking=False)
+            self.assertFalse(contender.is_held)
+        finally:
+            holder.release()
+        self.assertFalse(holder.is_held)
+        self._assert_reacquirable()
+        self.assertGreaterEqual(self.lock_path.stat().st_size, 1)
+
+    def test_existing_lock_file_is_never_truncated_or_replaced(self):
+        previous = b"\0" + b"x" * 4096 + b"\n"
+        self.lock_path.write_bytes(previous)
+        identity = self.lock_path.stat().st_ino
+        holder = queue.QueueLock(self.queue_root)
+        holder.acquire(blocking=False)
+        try:
+            contender = queue.QueueLock(self.queue_root)
+            with self.assertRaises(queue.QueueLockError):
+                contender.acquire(blocking=False)
+        finally:
+            holder.release()
+        self.assertEqual(self.lock_path.stat().st_ino, identity)
+        self.assertEqual(self.lock_path.stat().st_size, len(previous))
+        self.assertTrue(self.lock_path.read_bytes().startswith(b"\0pid="))
+        self._assert_reacquirable()
 
 
 class ClaimDurabilityTest(_TempDirCase):
