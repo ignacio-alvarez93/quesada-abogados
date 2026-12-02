@@ -19,8 +19,10 @@ Reused public contracts (composed, never duplicated)
   inside the gateway).
 * Context: `fabric_wof_context_host.open_git_source` / `assemble_git_context`
   / `result_intact` / `project_git_context_for_external` over a host
-  `GitHostBinding`; only Git OBJECTS at the bound commit are read, never the
-  checkout. Selection, pins and secret checks stay in `fabric_wof_context`.
+  `GitHostBinding`; only Git OBJECTS at the bound commit are read, never
+  checkout content (`verify_execution_worktrees` only resolves worktree
+  identity and HEAD). Selection, pins and secret checks stay in
+  `fabric_wof_context`.
 * Inference: `fabric_wof_gemini_transport.run_governed_inference` (explicit
   `InferenceAuthorization`, approved package/projection, FCP-10 budget,
   single-shot `GeminiApiTransport`) over the real WOF-03A engine. Only an
@@ -55,13 +57,24 @@ Authority (fail closed, refused BEFORE any unsafe side effect)
   fingerprint and the permitted write scope, inside a bounded window. Each
   separately approved inference keeps its own proposal: a grant must name
   each one; nothing here pretends one approval covers another.
+* The proposal digest also binds the draft's full validated provenance
+  (source, timestamp, generator, generator model), which
+  `wof.draft_digest` intentionally excludes; a submitted draft whose
+  provenance differs from its proposal's is DRAFT_PROVENANCE_MISMATCH, so
+  provenance cannot be swapped under an existing proposal or grant (and the
+  self-approval guard reads provenance that is bound).
 * `dispatch` re-verifies immediately before delegating: objective, current
   binding (= proposal binding, = objective baseline), proposal integrity,
-  a fresh Git re-assembly of every proposal's context (same result digest),
-  every draft/policy against its proposal, the grant against recomputed
-  material, the participating admission root, then calls `gateway.submit`
-  exactly once. The gateway re-runs its own preflight (contracts, grant,
-  budget, occupancy, sensitive data, admission) and decides.
+  every draft/policy (and provenance) against its proposal, the grant
+  against recomputed material, the participating admission root, a fresh
+  Git re-assembly of every proposal's context (same result digest) and,
+  last, the actual identity of every execution worktree through
+  `host.verify_execution_worktrees` (non-bare worktree of the bound
+  repository, same common Git dir, HEAD = bound commit; for a DAG every
+  attested `HostWorktreeBinding` must name the node policy's worktree and
+  the bound commit) - then calls `gateway.submit` exactly once. The gateway
+  re-runs its own preflight (contracts, grant, budget, occupancy, sensitive
+  data, admission) and decides.
 
 Results
 -------
@@ -90,10 +103,12 @@ Explicit gaps and limits (typed, not worked around)
   (`exactly_once_guaranteed` / `global_exclusion_claimed` are False). Lanes
   that do not use the shared admission root are only host-attested
   occupancy and are outside the atomic guarantee.
-* The Git binding proves the bytes at the bound commit; it does not prove
-  that the execution worktree's checkout equals that commit (the DAG plan
-  takes the head as host-attested data, the single route has no native
-  head check).
+* The execution worktree check is a read-only OBSERVATION before
+  `gateway.submit`, not an atomic lock held through native execution: a
+  HEAD moved between the check and the Runner's own start is not caught
+  here (remaining boundary for DAG04B / final certification). It checks
+  HEAD only; branch, dirty-tree and ownership authority stay with the
+  native guards, and no Runner code is changed.
 * Work Order files for DAG nodes are host-materialized; this module never
   writes one.
 * No router connection for the inference provider, no live transport, no
@@ -187,7 +202,10 @@ PROPOSAL_NOT_INTACT = "PROPOSAL_NOT_INTACT"
 PROPOSAL_DUPLICATE = "PROPOSAL_DUPLICATE"
 PROPOSAL_UNUSED = "PROPOSAL_UNUSED"
 DRAFT_NOT_FROM_PROPOSAL = "DRAFT_NOT_FROM_PROPOSAL"
+DRAFT_PROVENANCE_MISMATCH = "DRAFT_PROVENANCE_MISMATCH"
 POLICY_NOT_PROPOSED = "POLICY_NOT_PROPOSED"
+WORKTREE_ATTESTATION_MISMATCH = "WORKTREE_ATTESTATION_MISMATCH"
+WORKTREE_NOT_VERIFIED = "WORKTREE_NOT_VERIFIED"
 SUBMISSION_NOT_TYPED = "SUBMISSION_NOT_TYPED"
 REQUEST_NOT_TYPED = "REQUEST_NOT_TYPED"
 BUDGET_NOT_TYPED = "BUDGET_NOT_TYPED"
@@ -431,6 +449,15 @@ def _binding_material(binding) -> dict:
     return dataclasses.asdict(binding)
 
 
+def _provenance_material(provenance) -> Optional[dict]:
+    """The full WOF-01A-valid provenance (source, timestamp, generator,
+    generator model). `wof.draft_digest` deliberately excludes it, so it is
+    bound here separately; raises ValueError when WOF-01A refuses it."""
+    if wof._provenance_findings(provenance):
+        raise ValueError("provenance")
+    return None if provenance is None else dataclasses.asdict(provenance)
+
+
 def _proposal_material(p: Proposal) -> dict:
     return {
         "schema": PROPOSAL_SCHEMA, "objective_id": p.objective_id, "objective_digest": p.objective_digest,
@@ -441,6 +468,7 @@ def _proposal_material(p: Proposal) -> dict:
         "inference_request_id": p.inference_request_id, "inference_authorization_id": p.inference_authorization_id,
         "budget_request_fingerprint": p.budget_request_fingerprint, "prompt_sha256": p.prompt_sha256,
         "response_sha256": p.response_sha256, "draft_digest": wof.draft_digest(p.draft),
+        "draft_provenance": _provenance_material(p.draft.provenance),
         "recorded_draft_digest": p.draft_digest, "policy_digest": p.policy_digest,
         "usage_receipts": [usage.receipt_fingerprint(r) for r in p.usage_receipts],
         "usage_status": p.usage_status, "billing_status": p.billing_status,
@@ -677,6 +705,13 @@ class WofIntegration:
                     wof.validate_draft(draft).draft_digest, p.draft_digest):
                 reasons.append(DRAFT_NOT_FROM_PROPOSAL)
                 continue
+            try:
+                same_provenance = _provenance_material(draft.provenance) == _provenance_material(p.draft.provenance)
+            except ValueError:
+                same_provenance = False
+            if not same_provenance:
+                reasons.append(DRAFT_PROVENANCE_MISMATCH)
+                continue
             used.add(draft.draft_id)
             validation = wof.validate_draft(draft, policy)
             if validation.status != wof.STATUS_VALID or not _digest_eq(validation.policy_digest, p.policy_digest):
@@ -794,6 +829,37 @@ class WofIntegration:
                 reasons.append(CONTEXT_CHANGED)
         return reasons
 
+    @staticmethod
+    def _worktree_reasons(current_binding, submission, git_transport) -> list:
+        """Read-only observation of every execution policy's worktree: it
+        must be a non-bare worktree of the bound repository whose actual
+        HEAD is the bound commit (= objective baseline, = every attested DAG
+        head). A point-in-time check, not a lock through native execution."""
+        reasons = []
+        if type(submission) is ex.SingleSubmission:
+            worktrees = (submission.policy.worktree,)
+        else:
+            context = submission.context
+            bindings = context.bindings if type(context) is dc.HostPlanningContext else None
+            if type(bindings) is not tuple:
+                return [WORKTREE_ATTESTATION_MISMATCH]
+            attested = {b.node_id: b for b in bindings if type(b) is dc.HostWorktreeBinding}
+            worktrees = []
+            for m in submission.materials:
+                b = attested.get(m.node_id)
+                if (b is None or type(b.worktree) is not str or type(m.policy.worktree) is not str
+                        or os.path.normcase(b.worktree) != os.path.normcase(m.policy.worktree)
+                        or b.head_sha != current_binding.commit or b.project_id != current_binding.project_id):
+                    reasons.append(WORKTREE_ATTESTATION_MISMATCH)
+                worktrees.append(m.policy.worktree)
+            worktrees = tuple(dict.fromkeys(worktrees))
+        if reasons:
+            return reasons
+        findings = host.verify_execution_worktrees(current_binding, worktrees, transport=git_transport)
+        if findings:
+            return [WORKTREE_NOT_VERIFIED] + [f"worktree:{f.code}" for f in findings]
+        return []
+
     def dispatch(self, objective, current_binding, proposals, grant, request, owner_token, *,
                  normative_sources=None, git_transport=None) -> CompositionResult:
         """Re-verifies identity and every bound input, then delegates ONCE to
@@ -821,6 +887,11 @@ class WofIntegration:
         # Immediately before delegation: the context must still be exactly
         # what the proposals were built from.
         reasons = self._context_reasons(current_binding, proposals, normative_sources, git_transport)
+        if reasons:
+            return CompositionResult(op, STAGE_REFUSED, _sorted(reasons), proposal_digests=digests)
+        # ... and every execution worktree must actually be checked out at
+        # the bound commit (observed now; native guards still apply).
+        reasons = self._worktree_reasons(current_binding, request.submission, git_transport)
         if reasons:
             return CompositionResult(op, STAGE_REFUSED, _sorted(reasons), proposal_digests=digests)
         result = self.gateway.submit(request, owner_token)

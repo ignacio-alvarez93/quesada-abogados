@@ -91,13 +91,36 @@ flag means "the engine checked no Git object", which stays true.
 External projection stays closed: `project_git_context_for_external`
 requires the engine's explicit policy AND an intact, origin-verified result.
 
+Execution worktree identity (WOF-05C-FIX1)
+-----------------------------------------
+Reading objects at the bound commit says nothing about what an execution
+worktree has checked out. `verify_execution_worktrees` is a read-only
+host OBSERVATION over the same hardened reader (`rev-parse` only): the
+binding's repository root is re-verified to be its own top level (or bare
+Git dir) and its canonical common Git dir is taken as the repository
+identity; then each execution worktree must be a lexically safe, canonical
+(no link/junction/alias) directory that is exactly the top level of a
+NON-BARE worktree with the SAME common Git dir and object format (a clone,
+a copy or an unrelated repository that happens to hold the same commit is
+WORKTREE_FOREIGN_REPOSITORY; a subdirectory or parent repository is
+WORKTREE_ROOT_MISMATCH), that the Git dir registers as its own worktree (a
+main worktree's `.git` is the common dir; a linked worktree's admin
+`gitdir` names this path's `.git` - a copied or moved worktree directory is
+WORKTREE_NOT_REGISTERED) and whose HEAD resolves to the full bound commit
+(WORKTREE_HEAD_MISMATCH / WORKTREE_HEAD_UNRESOLVED). Transport faults keep
+the GIT_* codes. Findings carry fixed messages only. It is a point-in-time
+check before delegation, NOT a lock: nothing prevents a HEAD from moving
+afterwards, and branch, dirty-tree and ownership guards remain the native
+Runner's.
+
 Public API
 ----------
 GitHostBinding, ApprovedNormativeDocument, ApprovedNormativeSources,
 GitTransportResult, SourceRecord, GitContextResult, GitObjectSource,
 GitContextHostError, GitSourceRefusal; binding_findings,
 normative_sources_findings, subprocess_transport, open_git_source,
-assemble_git_context, result_intact, project_git_context_for_external.
+assemble_git_context, result_intact, project_git_context_for_external,
+verify_execution_worktrees.
 
 Known limits (for WOF-05C)
 --------------------------
@@ -211,6 +234,19 @@ COMMIT_NOT_A_COMMIT = "COMMIT_NOT_A_COMMIT"
 COMMIT_INTEGRITY_FAILED = "COMMIT_INTEGRITY_FAILED"
 PROJECT_NOT_BOUND = "PROJECT_NOT_BOUND"
 BASELINE_NOT_BOUND = "BASELINE_NOT_BOUND"
+
+# Execution worktree identity findings (verify_execution_worktrees).
+WORKTREES_INVALID = "WORKTREES_INVALID"
+WORKTREE_ROOT_INVALID = "WORKTREE_ROOT_INVALID"
+WORKTREE_ROOT_NOT_FOUND = "WORKTREE_ROOT_NOT_FOUND"
+WORKTREE_ROOT_NOT_CANONICAL = "WORKTREE_ROOT_NOT_CANONICAL"
+WORKTREE_NOT_A_REPOSITORY = "WORKTREE_NOT_A_REPOSITORY"
+WORKTREE_BARE = "WORKTREE_BARE"
+WORKTREE_ROOT_MISMATCH = "WORKTREE_ROOT_MISMATCH"
+WORKTREE_FOREIGN_REPOSITORY = "WORKTREE_FOREIGN_REPOSITORY"
+WORKTREE_NOT_REGISTERED = "WORKTREE_NOT_REGISTERED"
+WORKTREE_HEAD_UNRESOLVED = "WORKTREE_HEAD_UNRESOLVED"
+WORKTREE_HEAD_MISMATCH = "WORKTREE_HEAD_MISMATCH"
 
 # Result reasons added on top of the engine's package reasons.
 ORIGIN_UNVERIFIED = "GIT_ORIGIN_UNVERIFIED"
@@ -685,6 +721,138 @@ def open_git_source(binding, *, normative_sources=None, transport=None) -> "GitO
 
 
 _OPEN_TOKEN = object()
+
+
+# ---------------------------------------------------------------------------
+# Execution worktree identity (read-only probe, WOF-05C-FIX1)
+# ---------------------------------------------------------------------------
+
+def _canonical_dir(path: str) -> bool:
+    return (os.path.isdir(path) and not os.path.islink(path)
+            and os.path.normcase(path) == os.path.normcase(os.path.realpath(path)))
+
+
+def _real(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _repository_identity(git: _GitReader, root: str) -> tuple:
+    """(bare, canonical Git dir, canonical common Git dir, object format) of
+    the repository whose root is exactly `root` (a subdirectory, a parent
+    repository or an alias is REPO_ROOT_MISMATCH)."""
+    bare, git_dir, common, object_format = git.lines(
+        ["rev-parse", "--is-bare-repository", "--absolute-git-dir", "--git-common-dir", "--show-object-format"], 4,
+    )
+    if bare not in ("true", "false"):
+        raise _Stop(GIT_OUTPUT_INVALID)
+    if object_format not in _OBJECT_FORMATS:
+        raise _Stop(OBJECT_FORMAT_UNSUPPORTED)
+    top = None if bare == "true" else git.lines(["rev-parse", "--show-toplevel"], 1)[0]
+    try:
+        git_dir = _real(git_dir)
+        common = _real(common if os.path.isabs(common) else os.path.join(root, common))
+        same_root = common == _real(root) if top is None else _same_path(top, root)
+    except (OSError, ValueError):
+        raise _Stop(GIT_OUTPUT_INVALID) from None
+    if not same_root:
+        raise _Stop(REPO_ROOT_MISMATCH)
+    return bare == "true", git_dir, common, object_format
+
+
+def _registered_worktree(worktree: str, git_dir: str, common: str) -> bool:
+    """The Git dir names THIS directory as its worktree: the main worktree's
+    `.git` is the common dir itself; a linked worktree's admin dir records
+    (in `gitdir`) the `.git` file of exactly this path. A copied or moved
+    worktree directory still pointing at another worktree's admin dir is
+    refused."""
+    try:
+        expected = _real(os.path.join(worktree, ".git"))
+        if git_dir == common:
+            return expected == common
+        with open(os.path.join(git_dir, "gitdir"), "rb") as handle:
+            raw = handle.read(4 * _MAX_REPO_ROOT_CHARS + 2)
+        text = raw.decode("utf-8", "strict").rstrip("\r\n")
+        if not text or len(raw) > 4 * _MAX_REPO_ROOT_CHARS or "\n" in text or "\x00" in text:
+            return False
+        return _real(text if os.path.isabs(text) else os.path.join(git_dir, text)) == expected
+    except (OSError, ValueError):
+        return False
+
+
+def _worktree_code(worktree, commit: str, common: str, object_format: str, timeout: int,
+                   transport) -> Optional[str]:
+    """None when `worktree` is the exact, non-bare top level of a worktree
+    of the repository whose common Git dir is `common` and its HEAD is
+    `commit`; otherwise the refusal code."""
+    if _repo_root_findings(worktree):
+        return WORKTREE_ROOT_INVALID
+    if not os.path.isdir(worktree):
+        return WORKTREE_ROOT_NOT_FOUND
+    if not _canonical_dir(worktree):
+        return WORKTREE_ROOT_NOT_CANONICAL
+    git = _GitReader(worktree, timeout, transport)
+    try:
+        try:
+            bare, git_dir, actual_common, actual_format = _repository_identity(git, worktree)
+        except _Stop as stop:
+            raise _Stop({REPO_INVALID: WORKTREE_NOT_A_REPOSITORY,
+                         REPO_ROOT_MISMATCH: WORKTREE_ROOT_MISMATCH}.get(stop.code, stop.code)) from None
+        if bare:
+            return WORKTREE_BARE
+        if actual_common != common or actual_format != object_format:
+            return WORKTREE_FOREIGN_REPOSITORY
+        if not _registered_worktree(worktree, git_dir, common):
+            return WORKTREE_NOT_REGISTERED
+        try:
+            head = git.lines(["rev-parse", "--verify", "--quiet", "HEAD"], 1)[0]
+        except _Stop as stop:
+            raise _Stop(WORKTREE_HEAD_UNRESOLVED if stop.code == REPO_INVALID else stop.code) from None
+        if not ctx._is_baseline(head) or len(head) != len(commit):
+            return GIT_OUTPUT_INVALID
+        if not hmac.compare_digest(head, commit):
+            return WORKTREE_HEAD_MISMATCH
+    except _Stop as stop:
+        return stop.code
+    return None
+
+
+def verify_execution_worktrees(binding, worktrees, *, transport=None) -> tuple:
+    """Read-only OBSERVATION, for each execution worktree in `worktrees`
+    (a tuple of host paths), that it is the exact canonical top level of a
+    non-bare worktree of the binding's repository (same common Git dir; a
+    clone or an unrelated repository at the same commit is refused) whose
+    checked-out HEAD is the full bound commit. Returns findings (empty =
+    every worktree verified); never raises for bad input. Fixed messages
+    only: no path, Git output or stderr. Uses the hardened `_GitReader`
+    (`rev-parse` only; nothing fetched, checked out or written).
+
+    This is a point-in-time check, not a lock: a HEAD can move after it
+    returns. Branch, dirty-tree and ownership guards stay native."""
+    findings = list(binding_findings(binding))
+    if transport is not None and not callable(transport):
+        findings.append(_f("TRANSPORT_INVALID", "transport", "transport must be callable"))
+    if type(worktrees) is not tuple or not worktrees or len(worktrees) > ctx.HARD_MAX_REFS:
+        findings.append(_f(WORKTREES_INVALID, "worktrees", f"worktrees must be a tuple of 1..{ctx.HARD_MAX_REFS}"))
+    if findings:
+        return tuple(findings)
+    root = binding.repo_root
+    if not os.path.isdir(root):
+        return (_f(REPO_ROOT_NOT_FOUND, "repo_root", "repo_root is not an existing directory"),)
+    if not _canonical_dir(root):
+        return (_f(REPO_ROOT_NOT_CANONICAL, "repo_root", "repo_root must equal its realpath (no link, junction or alias)"),)
+    transport = transport or subprocess_transport
+    try:
+        _, _, common, object_format = _repository_identity(_GitReader(root, binding.timeout_seconds, transport), root)
+    except _Stop as stop:
+        return (_f(stop.code, "repo_root", f"host verification failed: {stop.code}"),)
+    if len(binding.commit) != 2 * _OBJECT_FORMATS[object_format][1]:
+        return (_f(COMMIT_FORMAT_MISMATCH, "commit", f"host verification failed: {COMMIT_FORMAT_MISMATCH}"),)
+    out = []
+    for index, worktree in enumerate(worktrees):
+        code = _worktree_code(worktree, binding.commit, common, object_format, binding.timeout_seconds, transport)
+        if code is not None:
+            out.append(_f(code, f"worktrees[{index}]", f"execution worktree not verified: {code}"))
+    return tuple(out)
 
 
 def _binding_digest(binding: GitHostBinding, object_format: str, normative) -> str:

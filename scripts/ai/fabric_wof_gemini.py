@@ -39,6 +39,19 @@ Authority (FAB-004 / FAB-003 / SEC-001)
   NO_ISSUES_FOUND but the host validation of the reviewed draft is not VALID,
   `assessment_overridden` is True.
 
+Context text
+------------
+`ContextItem.content` is approved SOURCE text (WOF-02A packages real files),
+not Work Order prose, so it is not held to the canonical single-text rule
+used for the objective, draft fields and model output. It is sent exactly
+as packaged - never stripped, normalized or truncated - and accepted only
+when non-blank, within MAX_CONTEXT_CHARS and UTF-8 encodable, with LF, CRLF
+and TAB as the only control characters (a terminal newline and indentation
+are ordinary). A bare CR, FF and every other C0/C1 control, DEL and the
+WOF-01A hidden/bidi/line-separator characters are refused, as are the data
+delimiter and secret-shaped text (CONTEXT_INVALID / INPUT_* findings, no
+transport call).
+
 Strict structured output
 ------------------------
 The answer must be exactly one JSON object (no prose) matching a CLOSED
@@ -614,6 +627,32 @@ def _input_text_findings(value: str, name: str) -> list:
     return out
 
 
+def _context_content_ok(value) -> bool:
+    """Source text exactly as packaged by WOF-02A (never stripped,
+    normalized or truncated here): non-blank, within MAX_CONTEXT_CHARS,
+    UTF-8 encodable, LF / CRLF / TAB allowed (a terminal newline and
+    indentation included); a bare CR, any other C0/C1 control, DEL and the
+    WOF-01A hidden/bidi/line-separator characters are refused. Delimiter
+    and secret checks stay in `_input_text_findings`."""
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_CONTEXT_CHARS:
+        return False
+    try:
+        value.encode("utf-8", "strict")
+    except UnicodeEncodeError:
+        return False
+    for index, c in enumerate(value):
+        code = ord(c)
+        if c in ("\n", "\t"):
+            continue
+        if c == "\r":
+            if value[index + 1:index + 2] != "\n":
+                return False
+            continue
+        if code < 32 or 127 <= code <= 159 or c in wof._HIDDEN_CHARS:
+            return False
+    return True
+
+
 def _context_findings(context, policy, policy_ok: bool) -> list:
     if type(context) is not tuple:
         return [_rf("CONTEXT_INVALID", "context")]
@@ -634,7 +673,7 @@ def _context_findings(context, policy, policy_ok: bool) -> list:
             out.append(_rf("CONTEXT_INVALID", name + ".kind"))
         elif policy_ok and item.kind not in policy.enabled_context_kinds:
             out.append(_rf("CONTEXT_NOT_ENABLED", name + ".kind"))
-        if wof._text_findings(item.content, name + ".content", MAX_CONTEXT_CHARS, multiline=True):
+        if not _context_content_ok(item.content):
             out.append(_rf("CONTEXT_INVALID", name + ".content"))
         else:
             out += _input_text_findings(item.content, name + ".content")

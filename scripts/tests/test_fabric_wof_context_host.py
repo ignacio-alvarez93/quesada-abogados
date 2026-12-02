@@ -17,6 +17,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -753,6 +754,147 @@ class ReadTests(GitFixture):
             source, _ = self.open(self.c3)
             host.assemble_git_context(make_request(self.c3, (make_ref(path),)), source)
         self.assertEqual(snapshot(self.repo.root), before)
+
+
+# ---------------------------------------------------------------------------
+# Execution worktree identity (WOF-05C-FIX1)
+# ---------------------------------------------------------------------------
+
+WT_SPEC = {"src": {"a.py": b"A = 1\n"}}
+WT_SPEC_2 = {"src": {"a.py": b"A = 2\n"}}
+
+
+class ExecutionWorktreeTests(GitFixture):
+    def family(self, *, bare=False) -> tuple:
+        """(repository, c1, c2, linked worktree at c1). The main checkout of
+        a non-bare repository stays unborn (commits are plumbing only)."""
+        repo = self.new_repo(bare=bare)
+        c1 = repo.commit(WT_SPEC)
+        c2 = repo.commit(WT_SPEC_2, parent=c1, message="second")
+        worktree = self.base / f"wt-{type(self)._counter}"
+        plain_git(repo.root, "worktree", "add", "-q", "--detach", str(worktree), c1)
+        return repo, c1, c2, str(worktree)
+
+    def verify(self, binding, worktrees, fault=None) -> tuple:
+        spy = SpyTransport(fault)
+        return host.verify_execution_worktrees(binding, worktrees, transport=spy), spy
+
+    @staticmethod
+    def codes(findings) -> list:
+        return [f.code for f in findings]
+
+    def test_worktrees_of_the_bound_repository_at_the_bound_commit_verify_read_only(self):
+        repo, c1, _, worktree = self.family()
+        plain_git(repo.root, "checkout", "-q", "--detach", c1)
+        root = str(repo.root)
+        before = (snapshot(repo.root), snapshot(Path(worktree)))
+        findings, spy = self.verify(make_binding(root, c1), (root, worktree))
+        self.assertEqual(findings, ())
+        self.assertEqual((snapshot(repo.root), snapshot(Path(worktree))), before)
+        self.assertTrue(spy.calls)
+        for call in spy.calls:
+            argv = call["argv"]
+            self.assertIn(argv[:3], (("git", "-C", root), ("git", "-C", worktree)))
+            for entry_ in runner_git.HARDENING_CONFIG:
+                self.assertIn(entry_, argv)
+            self.assertIn("protocol.allow=never", argv)
+            self.assertEqual(command(argv)[0], "rev-parse")
+            for name, value in host.GIT_ENV_OVERRIDES.items():
+                self.assertEqual(call["env"][name], value)
+        # An inherited GIT_DIR / GIT_WORK_TREE cannot redirect the probe.
+        other = self.new_repo()
+        hostile = {"GIT_DIR": str(other.root / ".git"), "GIT_WORK_TREE": str(other.root)}
+        with mock.patch.dict(os.environ, hostile):
+            findings, spy = self.verify(make_binding(root, c1), (worktree,))
+        self.assertEqual(findings, ())
+        self.assertTrue(all(not name.upper().startswith("GIT_") or name in host.GIT_ENV_OVERRIDES
+                            for call in spy.calls for name in call["env"]))
+        # Linked worktree of a bare repository: same family, verified; the
+        # bare Git dir itself is never an execution worktree.
+        bare, b1, _, bare_worktree = self.family(bare=True)
+        findings, _ = self.verify(make_binding(str(bare.root), b1), (bare_worktree, str(bare.root)))
+        self.assertEqual([(f.code, f.field) for f in findings], [(host.WORKTREE_BARE, "worktrees[1]")])
+
+    def test_moved_or_unborn_head_is_refused_while_the_original_binding_stays_valid(self):
+        repo, c1, c2, worktree = self.family()
+        binding = make_binding(str(repo.root), c1)
+        plain_git(Path(worktree), "checkout", "-q", "--detach", c2)
+        host.open_git_source(binding)  # the bytes at c1 still verify
+        findings, _ = self.verify(binding, (worktree,))
+        self.assertEqual(self.codes(findings), [host.WORKTREE_HEAD_MISMATCH])
+        # The main checkout was never born.
+        findings, _ = self.verify(binding, (str(repo.root),))
+        self.assertEqual(self.codes(findings), [host.WORKTREE_HEAD_UNRESOLVED])
+        plain_git(Path(worktree), "checkout", "-q", "--detach", c1)
+        self.assertEqual(self.verify(binding, (worktree,))[0], ())
+
+    def test_unrelated_copied_nested_and_aliased_roots_are_refused_even_at_the_same_commit(self):
+        repo, c1, _, worktree = self.family()
+        binding = make_binding(str(repo.root), c1)
+        # Same tree, message, author and dates: the SAME commit id in an
+        # unrelated repository, checked out at it.
+        other = self.new_repo()
+        self.assertEqual(other.commit(WT_SPEC), c1)
+        plain_git(other.root, "checkout", "-q", "--detach", c1)
+        copy = self.base / f"copy-{type(self)._counter}"
+        shutil.copytree(worktree, copy)
+        plain_dir = self.base / f"plain-{type(self)._counter}"
+        plain_dir.mkdir()
+        cases = (
+            (str(other.root), (host.WORKTREE_FOREIGN_REPOSITORY,)),
+            # A copied linked worktree keeps a `.git` file pointing at the
+            # original's admin dir (same common dir, same HEAD): refused.
+            (str(copy), (host.WORKTREE_NOT_REGISTERED,)),
+            (str(Path(worktree) / "src"), (host.WORKTREE_ROOT_MISMATCH,)),
+            (str(plain_dir), (host.WORKTREE_NOT_A_REPOSITORY, host.WORKTREE_ROOT_MISMATCH)),
+            (str(self.base / "missing"), (host.WORKTREE_ROOT_NOT_FOUND,)),
+            (worktree + os.sep, (host.WORKTREE_ROOT_NOT_CANONICAL,)),
+            (os.path.join(worktree, "src", ".."), (host.WORKTREE_ROOT_INVALID,)),
+            ("relative/worktree", (host.WORKTREE_ROOT_INVALID,)),
+            (None, (host.WORKTREE_ROOT_INVALID,)),
+        )
+        for candidate, expected in cases:
+            with self.subTest(candidate=candidate):
+                findings, _ = self.verify(binding, (candidate,))
+                self.assertEqual(len(findings), 1)
+                self.assertIn(findings[0].code, expected)
+                self.assertNotIn(str(self.base), repr(findings))
+        self.assertEqual(self.verify(binding, (worktree,))[0], ())
+
+    def test_transport_faults_are_typed_sanitized_and_start_nothing_for_bad_input(self):
+        repo, c1, c2, worktree = self.family()
+        binding = make_binding(str(repo.root), c1)
+
+        def on(token, outcome):
+            return lambda argv, stdin: outcome if token in argv else None
+
+        cases = (
+            (on("--verify", subprocess.TimeoutExpired("git", 1)), host.GIT_TIMEOUT, "worktrees[0]"),
+            (on("--verify", host.GitTransportResult(1, b"")), host.WORKTREE_HEAD_UNRESOLVED, "worktrees[0]"),
+            (on("--verify", host.GitTransportResult(0, b"not-a-commit\n")), host.GIT_OUTPUT_INVALID, "worktrees[0]"),
+            (on("--verify", host.GitTransportResult(0, (c2 + "\n").encode("ascii"))), host.WORKTREE_HEAD_MISMATCH,
+             "worktrees[0]"),
+            (on("--git-common-dir", RuntimeError(STDERR_MARK)), host.GIT_FAILED, "repo_root"),
+            (on("--show-toplevel", host.GitTransportResult(0, b"", output_limited=True)), host.GIT_OUTPUT_LIMIT,
+             "repo_root"),
+        )
+        for fault, code, field_name in cases:
+            with self.subTest(code=code):
+                findings, _ = self.verify(binding, (worktree,), fault)
+                self.assertEqual([(f.code, f.field) for f in findings], [(code, field_name)])
+                self.assertNotIn(STDERR_MARK, repr(findings))
+        for bad_binding, worktrees, code in (
+            (binding, [worktree], host.WORKTREES_INVALID),
+            (binding, (), host.WORKTREES_INVALID),
+            (dataclasses.replace(binding, commit="HEAD"), (worktree,), "INVALID_COMMIT"),
+            ("binding", (worktree,), "BINDING_INVALID_TYPE"),
+        ):
+            with self.subTest(code=code):
+                findings, spy = self.verify(bad_binding, worktrees)
+                self.assertIn(code, self.codes(findings))
+                self.assertEqual(spy.calls, [])
+        self.assertIn("TRANSPORT_INVALID",
+                      self.codes(host.verify_execution_worktrees(binding, (worktree,), transport="git")))
 
 
 class SubprocessTransportTests(unittest.TestCase):

@@ -19,6 +19,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -61,11 +62,9 @@ ACCEPTANCE = ("python -m pytest -q",)
 TOKEN = "ab" * 32
 OTHER_TOKEN = "cd" * 32
 USAGE_METADATA = {"promptTokenCount": 900, "candidatesTokenCount": 250}
-# No trailing newline, tab or CR: WOF-03A refuses exported context items that
-# are not canonical single-block text (`wof._text_findings`). Documented gap:
-# ordinary newline-terminated source files cannot be exported unchanged.
-FEATURE_SOURCE = b"def parse(value):\n    return value.strip()"
-NODE_SOURCES = {node: f"def node_{node}(value):\n    return value".encode("utf-8") for node in ("a", "b", "c")}
+# Ordinary newline-terminated source files: exported and prompted unchanged.
+FEATURE_SOURCE = b"def parse(value):\n    return value.strip()\n"
+NODE_SOURCES = {node: f"def node_{node}(value):\n    return value\n".encode("utf-8") for node in ("a", "b", "c")}
 SINGLE_IDENTITY = adm.ReservationIdentity(CAMPAIGN, "wo-single", 1)
 DAG_IDENTITY = adm.ReservationIdentity(CAMPAIGN, DAG_ID, 1)
 # (node, mode, write scope, depends_on): b is ordered after a, c is independent.
@@ -524,7 +523,9 @@ class SingleJourneyTest(_Case):
         self.assertEqual((len(exchange.requests), outcome.http_requests), (1, 1))
         self.assertFalse(outcome.governed.live_exchange)
         prompt = json.loads(exchange.requests[0].body)["contents"][0]["parts"][0]["text"]
-        self.assertIn("return value.strip()", prompt)
+        # The verified blob, byte for byte (terminal newline kept), between its markers.
+        self.assertIn(f"src/feature.py>>>\n{FEATURE_SOURCE.decode('utf-8')}\n{g.DATA_DELIMITER}-END context[0]>>>",
+                      prompt)
         self.assertEqual(proposal.exported_paths, ("src/feature.py",))
         self.assertEqual(proposal.projection_sha256, outcome.governed.projection_sha256)
         self.assertEqual((proposal.draft.provenance.source, proposal.draft.provenance.generator),
@@ -778,6 +779,172 @@ class RefusalBeforeSideEffectTest(_Case):
         self.assertNothingHappened(before)
 
 
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def faulty_git(token: str, exc: BaseException):
+    """The real hardened transport, except for Git calls carrying `token`."""
+    def transport(argv, *, env, stdin, timeout, max_output):
+        if token in argv:
+            raise exc
+        return host.subprocess_transport(argv, env=env, stdin=stdin, timeout=timeout, max_output=max_output)
+    return transport
+
+
+class WorktreeIdentityTest(_Case):
+    def test_moved_head_under_the_original_binding_is_refused_then_the_attested_head_dispatches(self):
+        h = self.host
+        integration = h.integration()
+        objective, proposal, _, request, grant = h.ready_single(integration)
+        before = h.fabric_snapshot()
+        h.commit({"src/other.py": b"OTHER = 1\n"}, "moved head")
+        host.open_git_source(h.binding())  # the original binding still verifies
+        result = integration.dispatch(objective, h.binding(), (proposal,), grant, request, TOKEN)
+        self.assertRefused(result, wi.WORKTREE_NOT_VERIFIED, "worktree:" + host.WORKTREE_HEAD_MISMATCH)
+        self.assertNothingHappened(before)
+        _git(h.git_root, "reset", "-q", "--hard", h.baseline)
+        result = integration.dispatch(objective, h.binding(), (proposal,), grant, request, TOKEN)
+        self.assertEqual(result.stage, wi.STAGE_TERMINAL, result.reasons)
+        self.assertEqual(h.calls, ["w1"])
+
+    def test_unrelated_repository_or_subdirectory_at_the_same_commit_is_refused(self):
+        h = self.host
+        integration = h.integration()
+        # Inside the declared project root (ownership is known to the
+        # gateway), checked out at the SAME commit, but another repository.
+        nested = h.git_root / "vendor-clone"
+        _git(h.git_root, "clone", "-q", "--no-hardlinks", str(h.git_root), str(nested))
+        self.assertEqual(_git(nested, "rev-parse", "HEAD").stdout.strip(), h.baseline)
+        objective = h.objective()
+        for name, worktree, code in (("clone", nested, host.WORKTREE_FOREIGN_REPOSITORY),
+                                     ("subdir", h.git_root / "src", host.WORKTREE_ROOT_MISMATCH)):
+            with self.subTest(name=name):
+                policy = dataclasses.replace(h.single_policy(), worktree=str(worktree))
+                outcome, _ = h.propose(integration, request_id=f"inf-{name}", draft_id="wo-single",
+                                       refs=("src/feature.py",), policy=policy, answer=model_answer(SINGLE_DRAFT))
+                self.assertEqual(outcome.stage, wi.STAGE_PROPOSAL_ACCEPTED, outcome.reasons)
+                request = h.single_request(integration, outcome.proposal, policy)
+                grant, _ = h.composition_grant(integration, objective, (outcome.proposal,), request)
+                before = h.fabric_snapshot()
+                result = integration.dispatch(objective, h.binding(), (outcome.proposal,), grant, request, TOKEN)
+                self.assertRefused(result, wi.WORKTREE_NOT_VERIFIED, "worktree:" + code)
+                self.assertNothingHappened(before)
+
+    def test_probe_faults_refuse_with_typed_codes_and_the_correct_path_dispatches(self):
+        h = self.host
+        integration = h.integration()
+        objective, proposal, _, request, grant = h.ready_single(integration)
+        before = h.fabric_snapshot()
+        for token, exc, code in (("--verify", subprocess.TimeoutExpired("git", 1), host.GIT_TIMEOUT),
+                                 ("--git-common-dir", RuntimeError("SYNTHETIC-STDERR-LEAK"), host.GIT_FAILED)):
+            with self.subTest(code=code):
+                result = integration.dispatch(objective, h.binding(), (proposal,), grant, request, TOKEN,
+                                              git_transport=faulty_git(token, exc))
+                self.assertRefused(result, wi.WORKTREE_NOT_VERIFIED, "worktree:" + code)
+                self.assertNotIn("SYNTHETIC", repr(result.reasons))
+        self.assertNothingHappened(before)
+        calls = []
+
+        def recording(argv, **kwargs):
+            calls.append(tuple(argv))
+            return host.subprocess_transport(argv, **kwargs)
+
+        result = integration.dispatch(objective, h.binding(), (proposal,), grant, request, TOKEN,
+                                      git_transport=recording)
+        self.assertEqual(result.stage, wi.STAGE_TERMINAL, result.reasons)
+        self.assertEqual(h.calls, ["w1"])
+        head_probes = [argv for argv in calls if "--verify" in argv]
+        self.assertEqual([argv[:3] for argv in head_probes], [("git", "-C", str(h.git_root))])
+
+
+class ProvenanceBindingTest(_Case):
+    def test_provenance_swap_cannot_reuse_an_existing_proposal_or_grant(self):
+        h = self.host
+        integration = h.integration()
+        objective, proposal, policy, request, grant = h.ready_single(integration)
+        before = h.fabric_snapshot()
+        provenance = proposal.draft.provenance
+        laundered = dataclasses.replace(proposal.draft, provenance=wof.DraftProvenance(source="HUMAN"))
+        # WOF-01A material identity deliberately ignores provenance ...
+        self.assertEqual(wof.draft_digest(laundered), proposal.draft_digest)
+        # ... so the proposal binds it separately.
+        tampered = dataclasses.replace(proposal, draft=laundered)
+        self.assertFalse(wi.proposal_intact(tampered))
+        for granted in (grant, dataclasses.replace(grant, granted_by=g.GEMINI_PROVIDER_ID)):
+            self.assertRefused(integration.dispatch(objective, h.binding(), (tampered,), granted, request, TOKEN),
+                               wi.PROPOSAL_NOT_INTACT)
+        redigested = dataclasses.replace(tampered, proposal_digest=wi.proposal_digest(tampered))
+        self.assertTrue(wi.proposal_intact(redigested))
+        self.assertNotEqual(redigested.proposal_digest, proposal.proposal_digest)
+        laundered_request = h.single_request(integration, redigested, policy)
+        self.assertRefused(integration.dispatch(objective, h.binding(), (redigested,), grant, laundered_request,
+                                                TOKEN), wi.GRANT_PROPOSAL_MISMATCH)
+        # The submitted draft alone differs in provenance.
+        for variant in (wof.DraftProvenance(source="HUMAN"), None,
+                        dataclasses.replace(provenance, generator_model="other-model"),
+                        dataclasses.replace(provenance, created_at_utc="2026-12-02T09:30:00+00:00")):
+            with self.subTest(variant=variant):
+                changed = h.single_request(integration, proposal, policy,
+                                           draft=dataclasses.replace(proposal.draft, provenance=variant))
+                self.assertRefused(integration.dispatch(objective, h.binding(), (proposal,), grant, changed, TOKEN),
+                                   wi.DRAFT_PROVENANCE_MISMATCH)
+        self.assertNothingHappened(before)
+        # The self-approval guard still reads the (now bound) generator.
+        self.assertRefused(integration.dispatch(objective, h.binding(), (proposal,),
+                                                dataclasses.replace(grant, granted_by=g.GEMINI_PROVIDER_ID), request,
+                                                TOKEN), wi.GRANT_SELF_APPROVAL_REFUSED)
+        result = integration.dispatch(objective, h.binding(), (proposal,), grant, request, TOKEN)
+        self.assertEqual(result.stage, wi.STAGE_TERMINAL, result.reasons)
+
+
+class RealSourceContextTest(_Case):
+    def test_crlf_and_tab_indented_git_blob_is_exported_unchanged_with_coherent_digests(self):
+        h = self.host
+        integration = h.integration()
+        _git(h.git_root, "config", "core.autocrlf", "false")
+        source = b"def parse(value):\r\n\tif not value:\r\n\t\treturn None\r\n\treturn value.strip()\r\n"
+        head = h.commit({"src/crlf.py": source}, "crlf source")
+        objective, binding = h.objective(baseline=head), h.binding(commit=head)
+        answer = model_answer(dict(SINGLE_DRAFT, context_refs=["src/crlf.py"]))
+        outcome, exchange = h.propose(integration, request_id="inf-crlf", draft_id="wo-crlf", refs=("src/crlf.py",),
+                                      policy=h.single_policy(), answer=answer, objective=objective)
+        self.assertEqual(outcome.stage, wi.STAGE_PROPOSAL_ACCEPTED, outcome.reasons)
+        self.assertEqual(len(exchange.requests), 1)
+        text = source.decode("utf-8")
+        prompt = json.loads(exchange.requests[0].body)["contents"][0]["parts"][0]["text"]
+        self.assertIn(f"src/crlf.py>>>\n{text}\n{g.DATA_DELIMITER}-END context[0]>>>", prompt)
+        # Git object -> package -> projection -> proposal digests agree.
+        request = h.context_request("ctx-inf-crlf", ("src/crlf.py",), head)
+        result = host.assemble_git_context(request, host.open_git_source(binding))
+        (entry,), (record,) = result.package.entries, result.records
+        self.assertEqual((entry.source_sha256, entry.included_sha256, entry.text), (_sha(source), _sha(source), text))
+        self.assertEqual((record.outcome, record.sha256, record.size), (host.READ_VERIFIED, _sha(source), len(source)))
+        projection = host.project_git_context_for_external(result, h.approve_export(binding, request))
+        proposal = outcome.proposal
+        self.assertEqual((proposal.context_result_digest, proposal.package_digest, proposal.projection_sha256),
+                         (result.result_digest, result.package.package_digest, projection.text_sha256))
+
+    def test_bare_cr_or_form_feed_blob_is_refused_before_any_outbound_request(self):
+        h = self.host
+        integration = h.integration()
+        _git(h.git_root, "config", "core.autocrlf", "false")
+        for name, data in (("bare_cr", b"x = 1\ry = 2\n"), ("form_feed", b"x = 1\n\x0c\ny = 2\n")):
+            with self.subTest(name=name):
+                path = f"src/{name}.py"
+                head = h.commit({path: data}, name)
+                outcome, exchange = h.propose(
+                    integration, request_id=f"inf-{name}".replace("_", "-"), draft_id="wo-raw", refs=(path,),
+                    policy=h.single_policy(), answer=model_answer(dict(SINGLE_DRAFT, context_refs=[path])),
+                    objective=h.objective(baseline=head),
+                )
+                # WOF-02A accepts the blob; the WOF-03A source-text rule refuses it.
+                self.assertEqual(outcome.context_status, ctx.PACKAGE_READY)
+                self.assertRefused(outcome, wi.INFERENCE_BLOCKED, "inference:CONTEXT_INVALID")
+                self.assertEqual((len(exchange.requests), outcome.http_requests), (0, 0))
+        self.assertEqual((h.active(), h.calls), ((), []))
+
+
 class GatewayDelegationTest(_Case):
     def test_repeated_dispatch_never_resubmits(self):
         h = self.host
@@ -987,6 +1154,64 @@ class DagJourneyTest(_Case):
         self.assertZeroAuthority(result)
         self.assertTrue(result.reservation_retained)
         self.assertEqual(h.active(), ((CAMPAIGN, DAG_ID, 1),))
+        # The independent node really ran and succeeded (native record); the
+        # dependent node was never dispatched; nothing was upgraded.
+        workers = {w.worker_id: w for w in summary.workers}
+        self.assertEqual(h.calls.count("c"), 1)
+        self.assertEqual(workers["c"].worker_state, "SUCCESS")
+        self.assertEqual(h.worker_run_id(result.pipeline_id, "c"), h.run_ids["c"])
+        self.assertEqual(workers["b"].worker_state, "CANCELLED")
+        self.assertNotIn("b", h.run_ids)
+        self.assertNotEqual(workers["a"].worker_state, "SUCCESS")
+
+    def test_changed_plan_or_projection_is_refused_without_new_native_submission(self):
+        h = self.host
+        integration = h.integration()
+        objective, proposals, request, grant, *_ = self.prepared(integration)
+        before = h.fabric_snapshot()
+        for change in (dict(plan_fingerprint="0" * 64), dict(projection_fingerprint="0" * 64)):
+            with self.subTest(change=sorted(change)):
+                self.assertRefused(integration.dispatch(objective, h.binding(), proposals,
+                                                        dataclasses.replace(grant, **change), request, TOKEN),
+                                   wi.GRANT_PLAN_MISMATCH)
+                replanned = dataclasses.replace(request, submission=dataclasses.replace(request.submission, **change))
+                self.assertRefused(integration.dispatch(objective, h.binding(), proposals, grant, replanned, TOKEN),
+                                   wi.GRANT_PLAN_MISMATCH)
+        self.assertNothingHappened(before)
+
+    def test_attested_binding_must_name_the_node_policy_worktree_project_and_bound_commit(self):
+        # Altering an attested binding also changes the plan fingerprint (the
+        # grant refuses first), so the composition check is exercised directly.
+        h = self.host
+        proposals, policies = h.dag_proposals(h.integration())
+        submission, *_ = h.dag_submission(proposals, policies)
+        check = wi.WofIntegration._worktree_reasons
+        self.assertEqual(check(h.binding(), submission, None), [])
+        bindings = submission.context.bindings
+        for change in (dict(head_sha="0" * 40), dict(worktree=str(h.worktrees["c"])), dict(project_id="proj-other")):
+            with self.subTest(change=sorted(change)):
+                altered = (dataclasses.replace(bindings[0], **change),) + bindings[1:]
+                forged = dataclasses.replace(submission,
+                                             context=dataclasses.replace(submission.context, bindings=altered))
+                self.assertEqual(check(h.binding(), forged, None), [wi.WORKTREE_ATTESTATION_MISMATCH])
+
+    def test_one_node_head_moved_under_the_original_binding_is_refused_before_submission(self):
+        h = self.host
+        integration = h.integration()
+        objective, proposals, request, grant, *_ = self.prepared(integration)
+        before = h.fabric_snapshot()
+        # Only node b's worktree moves; the context binding and the attested
+        # HostWorktreeBinding (head_sha = baseline) are still the originals.
+        _commit(h.worktrees["b"], {"src/b.py": b"def node_b(value):\n    return None\n"}, "moved b")
+        host.open_git_source(h.binding())  # the original binding still verifies
+        result = integration.dispatch(objective, h.binding(), proposals, grant, request, TOKEN)
+        self.assertRefused(result, wi.WORKTREE_NOT_VERIFIED, "worktree:" + host.WORKTREE_HEAD_MISMATCH)
+        self.assertNothingHappened(before)
+        # Back at the attested head, the same grant dispatches all three nodes.
+        _git(h.worktrees["b"], "reset", "-q", "--hard", h.baseline)
+        result = integration.dispatch(objective, h.binding(), proposals, grant, request, TOKEN)
+        self.assertEqual(result.stage, wi.STAGE_TERMINAL, result.reasons)
+        self.assertEqual(sorted(h.calls), ["a", "b", "c"])
 
 
 # ---------------------------------------------------------------------------
