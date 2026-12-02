@@ -1826,49 +1826,46 @@ class QueueLock:
         if not self.lock_path.exists():
             with open(self.lock_path, "ab"):
                 pass
-        fh = open(self.lock_path, "r+b")
+        # Unbuffered, so a failed diagnostic write can never leave dirty
+        # bytes behind for a later flush()/close() to raise on.
+        fh = open(self.lock_path, "r+b", buffering=0)
         try:
-            # msvcrt.locking requires at least one byte to lock, and an
-            # existing-but-empty lock file (e.g. left by a prior version,
-            # or a process that created it but crashed before writing to
-            # it) must not silently fail to lock. Guarantee >=1 byte here
-            # rather than only at creation time.
-            fh.seek(0, os.SEEK_END)
-            if fh.tell() == 0:
-                fh.write(b"\0")
-                fh.flush()
-                fh.seek(0)
-            if platform.system() == "Windows":
-                import msvcrt
+            # Nothing is written before the OS lock is held (FAB-DAG03-CI-
+            # QUEUE-FIX1). Windows byte-range locks are mandatory: a handle
+            # writing byte 0 while another handle holds it fails with
+            # PermissionError, so the former "write a byte if the file is
+            # empty, then lock" sequence raced on an empty lock file.
+            # LockFile permits locking a range beyond end-of-file, so an
+            # empty or brand-new lock file needs no pre-lock initialization.
+            fh.seek(0)
+            try:
+                if platform.system() == "Windows":
+                    import msvcrt
 
-                mode = msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK
-                try:
-                    fh.seek(0)
+                    mode = msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK
                     msvcrt.locking(fh.fileno(), mode, 1)
-                except OSError as exc:
-                    fh.close()
-                    raise QueueLockError(f"Could not acquire queue lock: {exc}") from exc
-            else:
-                import fcntl
+                else:
+                    import fcntl
 
-                flags = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
-                try:
+                    flags = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
                     fcntl.flock(fh.fileno(), flags)
-                except OSError as exc:
-                    fh.close()
-                    raise QueueLockError(f"Could not acquire queue lock: {exc}") from exc
+            except OSError as exc:
+                raise QueueLockError(f"Could not acquire queue lock: {exc}") from exc
         except BaseException:
-            fh.close()
+            try:
+                fh.close()
+            except OSError:
+                pass
             raise
         self._fh = fh
+        # Under the OS lock only: guarantee the file holds >=1 byte and
+        # record diagnostics (never consulted to decide exclusion).
         try:
-            self._fh.seek(0)
-            self._fh.write(b"\0")
             diag = f"pid={os.getpid()} host={socket.gethostname()} at={_now_iso()}\n".encode(
                 "utf-8"
             )
-            self._fh.write(diag)
-            self._fh.flush()
+            self._fh.seek(0)
+            self._fh.write(b"\0" + diag)
         except OSError:
             pass
 
