@@ -1126,11 +1126,14 @@ class StaticGuaranteesTest(unittest.TestCase):
                                    "is_file", "isfile", "resolve", "realpath", "glob", "walk"}, set())
         self.assertLessEqual(set(ex._KEY_MATERIAL_SUFFIXES + ex._PATH_ONLY_SUFFIXES), set(ctx._SENSITIVE_SUFFIXES))
 
-    def test_gateway_is_not_wired_anywhere(self):
-        ai_dir = MODULE_PATH.parent
-        users = [p.name for p in ai_dir.glob("*.py")
-                 if p != MODULE_PATH and "fabric_wof_execution" in p.read_text(encoding="utf-8")]
-        self.assertEqual(users, [])
+    def test_gateway_is_only_wired_to_authorized_opt_in_composition(self):
+        scripts_dir = REPO_ROOT / "scripts"
+        users = sorted(p.relative_to(scripts_dir).as_posix()
+                       for p in scripts_dir.rglob("*.py")
+                       if p.resolve() != MODULE_PATH.resolve()
+                       and "tests" not in p.relative_to(scripts_dir).parts
+                       and "fabric_wof_execution" in p.read_text(encoding="utf-8", errors="replace"))
+        self.assertEqual(users, ["ai/fabric_wof_integration.py"])
 
     def test_zero_authority_flags_are_not_settable(self):
         result = ex.GatewayResult("SUBMIT", ex.REFUSED)
