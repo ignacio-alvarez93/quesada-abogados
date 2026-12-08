@@ -3,7 +3,7 @@
 **Proyecto:** Quesada Abogados CRM
 **Naturaleza del documento:** Índice Maestro, Mapa de Trazabilidad y Registro Canónico de Decisiones Aprobadas
 **Estado:** APROBADO POR DIRECCIÓN
-**Base documental:** Corpus canónico de 46 fuentes del proyecto.
+**Base documental:** Corpus canónico de 47 fuentes del proyecto.
 **Protocolo de consolidación:** `000_PROTOCOLO_CONSOLIDACION_NOTEBOOKLM.md`, exclusivamente metadocumental y sin autoridad normativa sobre el proyecto.
 
 ---
@@ -181,6 +181,7 @@ Comprobación:
 38. `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` → `FAB-003`; desarrolla `FAB-002`, reafirma `GOV-002`, `GOV-003`, `GIT-003`, `FAB-001` y `SEC-001`, y formaliza el cierre FCP-1…FCP-12 y el régimen post-FCP
 39. `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` → `FAB-004`; desarrolla `FAB-001/002/003`, `GOV-001/002/003`, `GIT-001/003`, `DEV-002/003/004` y `SEC-001`; maestras afectadas `01` y `06`.
 40. `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` → `FAB-005`; desarrolla `FAB-004`, `FAB-003`, `FAB-001/002`, `GOV-001/002/003`, `GIT-001/003`, `DEV-002/003/004` y `SEC-001`; maestras afectadas `01` y `06`.
+41. `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md` → `FAB-005` (Adenda 01, aprobada el 08/12/2026); amplía de 18 a 30 referencias de requisitos de dogfood; maestras afectadas `01` y `06`. No crea decisión canónica independiente.
 
 ---
 
@@ -203,6 +204,7 @@ Comprobación:
 - `FAB-003` → `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md`; desarrolla `FAB-002` y formaliza Fabric Software Factory V1 en servicio gobernado.
 - `FAB-004` → `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md`; desarrolla `FAB-003`, `FAB-002` y `FAB-001`; autoriza WOF, Gemini y la ampliación gobernada de DAG y Self-Healing.
 - `FAB-005` → `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md`; desarrolla `FAB-004` y formaliza 18 casos de dogfood, aceptación y regresión recuperable; conserva `FAB-003`.
+  - Adenda 01 de `FAB-005` → `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md`; añade 12 referencias de Knowledge R6 al corpus inicial de 18 (total 30), mantiene FAB-003/004/005, fases y autoridad; no acredita implementación.
 - `SEC-001` → Primaria: `20260809_resolucion_gobierno_codigo_y_prevencion_deuda_tecnica.md`.
 
 ## Arquitectura, datos y frontend
@@ -474,6 +476,8 @@ El cierre de `FCP-1…FCP-12`, la campaña correctiva P0 y la puesta en servicio
 La ampliación WOF/Gemini/DAG/Self-Healing queda aprobada por Dirección el 29/11/2026 mediante `FAB-004` (`20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md`). Es evolución post-FCP, conserva `FAB-003` y la continuidad de los carriles activos; no acredita implementación de WOF ni reabre FCP/P0.
 
 El corpus de dogfood IT/WOF y la regresión recuperable quedan aprobados por Dirección el 01/12/2026 mediante `FAB-005` (`20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md`); desarrolla `FAB-004`, mantiene el cierre histórico FCP/P0 y no acredita implementación, cierre de DAG-03 ni promoción de IT.
+
+La Adenda 01 de `FAB-005`, aprobada el 08/12/2026 (`20261208_FAB-005_ADENDA-01_KNOWLEDGE.md`), complementa el corpus de IT/WOF con Knowledge R6: 30 referencias de requisitos (18 originales + 12 adicionales). Las correspondencias de causas y capacidades requieren triage; no constituye un nuevo ID canónico ni certifica defectos, implementación o cierre.
 
 Las incompatibilidades históricas ya resueltas o modeladas incluyen:
 

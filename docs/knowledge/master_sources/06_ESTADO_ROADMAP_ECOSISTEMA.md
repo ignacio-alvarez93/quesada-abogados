@@ -3,7 +3,7 @@
 **Proyecto:** Quesada Abogados CRM
 **Naturaleza del Documento:** Fuente Maestra Consolidada 06 de 06 — **EXCLUSIVAMENTE INFORMATIVA Y NO NORMATIVA**
 **Estado:** APROBADO POR DIRECCIÓN
-**Trazabilidad:** Construido a partir del Registro Canónico Aprobado (`00_MASTER_INDEX.md`), la resolución `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` para el estado formal de Fabric V1, la resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` para la ampliación post-FCP, la resolución `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` para dogfood y regresión recuperable, y las fuentes informativas del proyecto: `20260809_resolucion_estado_actual_proyecto_y_hoja_ruta_supabase.md` (secciones de estado, porcentajes y diagnóstico histórico), `fabricroadmap.txt`, `hojaruta_4semseptiembre.txt`, `30 mejorasQCC.txt`, `QCC_15_mejoras_futuras.txt` y `AMPLIACIONQCC.txt`.
+**Trazabilidad:** Construido a partir del Registro Canónico Aprobado (`00_MASTER_INDEX.md`), la resolución `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` para el estado formal de Fabric V1, la resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` para la ampliación post-FCP, la resolución `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` para dogfood y regresión recuperable, la adenda `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md` para Knowledge y resiliencia de Fabric Core, y las fuentes informativas del proyecto: `20260809_resolucion_estado_actual_proyecto_y_hoja_ruta_supabase.md` (secciones de estado, porcentajes y diagnóstico histórico), `fabricroadmap.txt`, `hojaruta_4semseptiembre.txt`, `30 mejorasQCC.txt`, `QCC_15_mejoras_futuras.txt` y `AMPLIACIONQCC.txt`.
 
 ---
 
@@ -125,6 +125,8 @@ Planificación inicial ajustable tras WOF-00 sin alterar objetivos ni invariante
 
 Fuente: `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md`. Se incorporan 18 casos (10 IT + 8 WOF) como requisitos obligatorios sujetos al triage, no como capacidades acreditadas. P0/P1 se refieren al backlog WOF, no a la campaña P0 histórica. Se preservan WOF-00…08, FAB-003 y FAB-004. La secuencia siguiente es la planificación aprobada en la resolución, no un estado vivo de Git.
 
+Nota de evolución vigente (08/12/2026): los 18 casos y la secuencia siguiente corresponden a la resolución matriz de 01/12/2026. La Adenda 01 amplía el corpus de triage y certificación a 30 referencias; ver actualización complementaria más abajo. No se repiten regresiones acreditadas sin necesidad técnica.
+
 Se mantiene la planificación por fases WOF-00…08 establecida en FAB-004. Los DAG siguientes son agrupaciones de ejecución, no una arquitectura alternativa ni una declaración de cierre de fases.
 
 1. **DAG-03, lote 1:** terminar la regresión y consolidación en curso, revisar evidencias y preparar la integración gobernada. No ampliar su alcance por este backlog. El último HEAD conocido al preparar el backlog era `8c48c881edafccca6f0f44cbf1cbd7cbf0b46cba`; nueve suites WOF y Director aceptados, tres suites nativas pendientes de resultado. Este dato es histórico, no una certificación actual.
@@ -145,6 +147,30 @@ Se mantiene la planificación por fases WOF-00…08 establecida en FAB-004. Los 
 A y B podrán desarrollarse en paralelo solo si el triage acredita ownership y contratos desacoplados. C y D consumirán contratos ya integrados o explícitamente fijados, con dependencias reales satisfechas. Una arista de DAG no transfiere automáticamente código entre worktrees. Se definirá un gate conjunto obligatorio sobre un árbol combinado; no se declarará cerrado DAG-04 con pruebas obligatorias pendientes.
 
 El corpus íntegro, las reglas de recuperación y aceptación, las referencias a informes con hashes, las métricas y los límites de autorización están en `01` / `FAB-005`. No se acredita promoción IT ni cierre actual de DAG-03. No se declaran avances de fase ni potencia global sin auditoría.
+
+#### FAB-005 · Adenda 01 — Dogfood Knowledge y resiliencia operativa de Fabric Core · APROBADA EL 08/12/2026
+
+Fuente: `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md`. Corpus vigente: 30 referencias (10 IT + 8 WOF + 12 Knowledge; 15 P0 y 15 P1 relativos al programa). Conserva WOF-00…08 y DAG-04A/B/C/D y DAG-05. Fabric Core aporta las capacidades transversales; WOF consume y coordina. Las correspondencias preliminares requieren triage; no se presume que los casos sean defectos independientes ni que falten todas las capacidades.
+
+##### Continuidad y prioridades
+
+1. Continuar el cierre de WOF-SELF-01: revisar evidencias de la ejecución que reporta 166 tests y checkpoint `e52876359a175c6e9129600df38443723c7d56c6`; piloto de procedencia con Git real y validación de pins. No declarar certificación antes de los gates.
+2. Triage incremental de las 12 referencias; reutilizar el inventario existente. Identificar carencias concretas en reconciliación de estados, recuperación y aceptación (DAG-04A/C).
+3. Priorizar ownership y recuperación de worktrees, cuotas, heartbeats y timeouts en los contratos existentes de DAG-04B/C, según riesgos y dependencias acreditados.
+4. Continuar D2B (perfiles de ejecución y piloto real), D3 (recuperación nativa e integración) y D4 (certificación), incorporando las observaciones pendientes de D2A y los casos del informe. Integrar gestión de recursos y almacenamiento donde corresponda sin duplicar Resource/Quota.
+5. Completar las capacidades pendientes de C, D y DAG-05; conservar los gates conjuntos de FAB-005 y las condiciones de activación. No aplazar indefinidamente la puesta en servicio ni declarar que la adenda acredita implementación.
+
+El dato de aproximadamente 4 GB libres procede de diagnósticos recogidos en el informe y no acredita el espacio disponible actual. Antes de nuevas operaciones intensivas de disco, comprobar espacio e inventariar de solo lectura worktrees, artefactos y evidencias. Si no existe margen suficiente, bloquear la operación afectada y escalar una propuesta de retención/archivado autorizada. No borrar candidatos, evidencias ni worktrees por esta adenda.
+
+##### Gobierno y certificación
+
+Se preservan la separación de carriles, controlador estable, historial inmutable, autoridad de Dirección, scopes, presupuestos, ownership, contención, política de proveedores y aceptación independiente. No se autoriza merge, push, activación, cambios globales de Git, limpieza destructiva, modificación de carriles activos ni WO productiva por la mera aprobación de esta adenda.
+
+No se repiten regresiones completas ya acreditadas sin necesidad técnica: se verifica identidad, dependencias, entorno y vigencia; se conservan solo recibos reutilizables y se ejecutan los controles afectados y gates conjuntos que procedan. Cada defecto real de código requiere WO-FIX gobernada; incidencias de entorno admiten recuperación determinista limitada. No se relajan oráculos ni se transforma retrospectivamente FAILED/BLOCKED en SUCCESS.
+
+DAG-05 incorpora los 30 casos de referencia al corpus de validación mediante fixtures sanitizadas, trazabilidad caso→contrato→prueba→resultado, pilotos en aislamiento y regresiones aplicables. Registrar métricas con denominadores: tiempo activo y espera, recuperaciones, intervención manual, regresiones evitadas, bloqueos injustificados, contención, throughput, ocupación de disco y cuota de suscripción. Distinguir consumo de cuota de cargos adicionales facturados. No fijar porcentajes de capacidad sin baseline acreditada.
+
+El detalle íntegro de los 12 requisitos adicionales, el informe Knowledge R6 con su hash y los límites de evidencia se conservan en `01` / `FAB-005` / Adenda 01. No constituye certificación del estado vivo ni autorización operativa.
 
 ### 2. Universal Web Twin Program (UWT)
 
@@ -261,6 +287,9 @@ Las siguientes divergencias son **informativas**. No modifican por sí mismas la
 12. **Dogfood IT/WOF y regresión recuperable — FORMALIZADOS**
    - `FAB-005` desarrolla `FAB-004` con 18 requisitos y secuencia DAG-03 → WOF-05C → triage → DAG-04 → DAG-05. Las fases WOF-00…08 se mantienen; no se presume cierre de ninguna fase.
    - Los informes originales se referencian en `01`; su evidencia primaria no ha sido revalidada aquí. Aceptación y promoción requieren gates propios.
+
+13. **Dogfood Knowledge y resiliencia Fabric Core — FORMALIZADOS COMO ADENDA 01 DE FAB-005**
+   - `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md` amplía el corpus inicial a 30 referencias, conserva fases y gates; triage incremental y certificación DAG-05. No se presume implementación ni se autoriza ejecución, promoción o eliminación de recursos.
 
 ---
 
