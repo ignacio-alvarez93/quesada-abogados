@@ -3,7 +3,7 @@
 **Proyecto:** Quesada Abogados CRM
 **Naturaleza del documento:** Índice Maestro, Mapa de Trazabilidad y Registro Canónico de Decisiones Aprobadas
 **Estado:** APROBADO POR DIRECCIÓN
-**Base documental:** Corpus canónico de 47 fuentes del proyecto.
+**Base documental:** Corpus canónico de 49 fuentes del proyecto.
 **Protocolo de consolidación:** `000_PROTOCOLO_CONSOLIDACION_NOTEBOOKLM.md`, exclusivamente metadocumental y sin autoridad normativa sobre el proyecto.
 
 ---
@@ -15,7 +15,7 @@ El cuerpo normativo consolidado del proyecto se estructura inicialmente en seis 
 | Fuente Maestra | Ámbito | Contenido principal |
 |---|---|---|
 | `01_GOBIERNO_DESARROLLO_FABRIC.md` | Gobierno, desarrollo y Fabric | `GOV`, `DEV`, `GIT`, `FAB`, `SEC`; Dirección Técnica, metodología, ramas, worktrees, Work Orders, tests, deuda técnica, seguridad y evolución de Fabric. |
-| `02_ARQUITECTURA_ERP_DATOS.md` | Arquitectura ERP y datos | `ARCH`, `DATA`, `UI`; capas, repositorio, `ProcedureContract`, modelos funcionales, persistencia, PostgreSQL/Supabase, frontend Flet y componentes reutilizables. |
+| `02_ARQUITECTURA_ERP_DATOS.md` | Arquitectura ERP y datos | `ARCH`, `DATA`, `UI`, `FIN`; capas, repositorio, `ProcedureContract`, modelos funcionales, persistencia, PostgreSQL/Supabase, frontend Flet, motores transversales componibles y Financial Intelligence. |
 | `03_DOCUMENTAL_KNOWLEDGE_OPERACIONES.md` | Documental, Knowledge y operaciones | `DOC`, `KNOW`, `OPS`; Box, clasificación documental, Target Presentation Folder, flujo circular, supervisión humana de IA, clientes, hojas de encargo, TASK y CAA. |
 | `04_QCC_BROWSER_AUTOMATION.md` | Browser Runtime, SeleniumBase y QCC | `WEB`, `QCC`; SeleniumBase/CDP, ownership, runtime, DOM First, QCC, Bridge, contexto operativo de presentación y cierre integral de automatizaciones administrativas. |
 | `05_AUTO_TWIN_SITE_ARCHITECTURE.md` | Site Architecture y AUTO TWIN | `SITE`, `TWIN`; contratos de sede, Discovery, reconciliación con `ProcedureContract`, geometría JIT, HUMAN_ONLY, LABS, AUTO TWIN, REAL ↔ TWIN y certificación progresiva. |
@@ -55,6 +55,7 @@ El cuerpo normativo consolidado del proyecto se estructura inicialmente en seis 
 | `ARCH-003` | Prohibición de Rutas Absolutas Personales | VIGENTE | `001_metodologia_trabajo.md` | `02` |
 | `ARCH-004` | Arquitectura Híbrida Cloud / Agentes Locales | VIGENTE | `20260809_resolucion_gobierno_codigo_y_prevencion_deuda_tecnica.md` | `02` |
 | `ARCH-005` | `ProcedureContract` como Definición Canónica Integral del Procedimiento Administrativo | VIGENTE | `20261010_resolucion_modelo_integral_automatizaciones_administrativas.md` | `02` |
+| `ARCH-006` | Arquitectura, Gobierno y Composición de Motores Transversales | VIGENTE | `20261212_resolucion_ARCH-006_motores_transversales_composicion.md` | `02` |
 | `DATA-001` | Modelo Funcional de Clientes y Red de Contactos | VIGENTE | `005_modelo_datos_clientes.md` | `02` |
 | `DATA-002` | Motor Funcional de Expedientes, Catálogo y Estados | VIGENTE | `006_modelo_datos_expedientes.md` | `02` |
 | `DATA-003` | Modelo Económico, Fraccionamiento de Pago y Consultas Descontables | MODIFICADA | `007_modelo_datos_economico_cobros.md` | `02` |
@@ -68,6 +69,12 @@ El cuerpo normativo consolidado del proyecto se estructura inicialmente en seis 
 | `UI-001` | Flet como Tecnología Oficial y Prohibición de SQL en Presentación | VIGENTE | `004_frontend_flet.md` | `02` |
 | `UI-002` | Obligatoriedad del Catálogo Reutilizable `frontend/components/` | VIGENTE | `017_componentes_sistema.md` | `02` |
 | `UI-003` | Prohibición de `ft.Container(expand=True)` como Separador Visual | VIGENTE | `017_componentes_sistema.md` | `02` |
+
+## Inteligencia financiera transversal
+
+| ID | Decisión | Estado | Fuente primaria | Fuente maestra |
+|---|---|---|---|---|
+| `FIN-001` | Institución y Desarrollo del Financial Intelligence Engine | VIGENTE | `20261212_resolucion_FIN-001_financial_intelligence_engine.md` | `02` |
 
 ## Documental, Knowledge y operaciones
 
@@ -127,15 +134,15 @@ El cuerpo normativo consolidado del proyecto se estructura inicialmente en seis 
 
 # 3. CONTROL DEL REGISTRO
 
-**TOTAL DECISIONES:** 73
-**VIGENTES:** 64
+**TOTAL DECISIONES:** 75
+**VIGENTES:** 66
 **MODIFICADAS:** 8
 **SUPERADAS PARCIALMENTE:** 1
 **CON DUDA:** 0
 
 Comprobación:
 
-`64 + 8 + 1 = 73`
+`66 + 8 + 1 = 75`
 
 ---
 
@@ -182,6 +189,8 @@ Comprobación:
 39. `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` → `FAB-004`; desarrolla `FAB-001/002/003`, `GOV-001/002/003`, `GIT-001/003`, `DEV-002/003/004` y `SEC-001`; maestras afectadas `01` y `06`.
 40. `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` → `FAB-005`; desarrolla `FAB-004`, `FAB-003`, `FAB-001/002`, `GOV-001/002/003`, `GIT-001/003`, `DEV-002/003/004` y `SEC-001`; maestras afectadas `01` y `06`.
 41. `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md` → `FAB-005` (Adenda 01, aprobada el 08/12/2026); amplía de 18 a 30 referencias de requisitos de dogfood; maestras afectadas `01` y `06`. No crea decisión canónica independiente.
+42. `20261212_resolucion_ARCH-006_motores_transversales_composicion.md` → `ARCH-006`; marco de motores transversales y composición, desarrolla gobierno, Fabric y arquitectura/datos vigentes; maestras `01`, `02`, `06`.
+43. `20261212_resolucion_FIN-001_financial_intelligence_engine.md` → `FIN-001`; desarrolla `ARCH-006`, preserva contratos DATA/OPS y autoriza FIN-00 bajo condiciones; maestras `01`, `02`, `06`.
 
 ---
 
@@ -214,6 +223,7 @@ Comprobación:
 - `ARCH-003` → `001_metodologia_trabajo.md`.
 - `ARCH-004` → `20260809_resolucion_gobierno_codigo_y_prevencion_deuda_tecnica.md`.
 - `ARCH-005` → `20261010_resolucion_modelo_integral_automatizaciones_administrativas.md`.
+- `ARCH-006` → `20261212_resolucion_ARCH-006_motores_transversales_composicion.md`; composición de motores y aplicaciones consumidoras; prioridad WOF y pausa temporal de nuevas evoluciones Knowledge/IT/QCC, sin detener operación autorizada.
 - `DATA-001` → `005_modelo_datos_clientes.md`.
 - `DATA-002` → `006_modelo_datos_expedientes.md`.
 - `DATA-003` → `007_modelo_datos_economico_cobros.md`, modificada parcialmente por `DATA-004`.
@@ -227,6 +237,10 @@ Comprobación:
 - `UI-001` → `004_frontend_flet.md`.
 - `UI-002` → `017_componentes_sistema.md`.
 - `UI-003` → `017_componentes_sistema.md`.
+
+## Inteligencia financiera transversal
+
+- `FIN-001` → `20261212_resolucion_FIN-001_financial_intelligence_engine.md`; depende de `ARCH-006`; FIN es autoridad de modelos y resultados derivados, no de hechos contables; FIN-00 es auditoría autorizada en objetivo y alcance, no implementación ni activación.
 
 ## Documental y operaciones
 
@@ -479,6 +493,8 @@ El corpus de dogfood IT/WOF y la regresión recuperable quedan aprobados por Dir
 
 La Adenda 01 de `FAB-005`, aprobada el 08/12/2026 (`20261208_FAB-005_ADENDA-01_KNOWLEDGE.md`), complementa el corpus de IT/WOF con Knowledge R6: 30 referencias de requisitos (18 originales + 12 adicionales). Las correspondencias de causas y capacidades requieren triage; no constituye un nuevo ID canónico ni certifica defectos, implementación o cierre.
 
+`ARCH-006` (`20261212_resolucion_ARCH-006_motores_transversales_composicion.md`) fija el marco de motores y composición. `FIN-001` (`20261212_resolucion_FIN-001_financial_intelligence_engine.md`) instituye FIN bajo ese marco. La pausa temporal de nuevo desarrollo Knowledge/IT/QCC no deroga la continuidad operativa de FAB-004; FIN tiene carril independiente condicionado a recursos y ownership. BI es objetivo estratégico previo al lanzamiento de AETERRA; no se presume implantación, pertenencia societaria ni autorización de operaciones financieras.
+
 Las incompatibilidades históricas ya resueltas o modeladas incluyen:
 
 - `DEV-001` → `DEV-002`
@@ -537,7 +553,7 @@ Las resoluciones originales permanecen como archivo normativo e histórico canó
 # ESTADO FINAL
 
 **00_MASTER_INDEX:** APROBADO
-**DECISIONES CANÓNICAS:** 73
+**DECISIONES CANÓNICAS:** 75
 **DIVERGENCIAS DOCUMENTALES ABIERTAS:** 0
 **FUENTES MAESTRAS TEMÁTICAS:** 6
 **PROTOCOLO METADOCUMENTAL:** 1

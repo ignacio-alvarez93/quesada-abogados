@@ -3,7 +3,7 @@
 **Proyecto:** Quesada Abogados CRM
 **Naturaleza del Documento:** Fuente Maestra Consolidada 06 de 06 — **EXCLUSIVAMENTE INFORMATIVA Y NO NORMATIVA**
 **Estado:** APROBADO POR DIRECCIÓN
-**Trazabilidad:** Construido a partir del Registro Canónico Aprobado (`00_MASTER_INDEX.md`), la resolución `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` para el estado formal de Fabric V1, la resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` para la ampliación post-FCP, la resolución `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` para dogfood y regresión recuperable, la adenda `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md` para Knowledge y resiliencia de Fabric Core, y las fuentes informativas del proyecto: `20260809_resolucion_estado_actual_proyecto_y_hoja_ruta_supabase.md` (secciones de estado, porcentajes y diagnóstico histórico), `fabricroadmap.txt`, `hojaruta_4semseptiembre.txt`, `30 mejorasQCC.txt`, `QCC_15_mejoras_futuras.txt` y `AMPLIACIONQCC.txt`.
+**Trazabilidad:** Construido a partir del Registro Canónico Aprobado (`00_MASTER_INDEX.md`), la resolución `20261107_resolucion_fabric_v1_cierre_fcp_puesta_servicio_gobernada.md` para el estado formal de Fabric V1, la resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` para la ampliación post-FCP, la resolución `20261201_resolucion_fabric_wof_dogfood_self_healing_regresion.md` para dogfood y regresión recuperable, la adenda `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md` para Knowledge y resiliencia de Fabric Core,, las resoluciones `20261212_resolucion_ARCH-006_motores_transversales_composicion.md` y `20261212_resolucion_FIN-001_financial_intelligence_engine.md` para motores transversales y FIN, y las fuentes informativas del proyecto: `20260809_resolucion_estado_actual_proyecto_y_hoja_ruta_supabase.md` (secciones de estado, porcentajes y diagnóstico histórico), `fabricroadmap.txt`, `hojaruta_4semseptiembre.txt`, `30 mejorasQCC.txt`, `QCC_15_mejoras_futuras.txt` y `AMPLIACIONQCC.txt`.
 
 ---
 
@@ -11,7 +11,7 @@
 
 La presente Fuente Maestra posee un carácter **ESTRICTAMENTE INFORMATIVO, DIAGNÓSTICO Y DE HOJA DE RUTA**.
 
-1. **Ausencia de Autoridad Normativa:** Este documento no crea autoridad normativa por sí mismo, no contiene decisiones vinculantes, no crea nuevos identificadores canónicos (`GOV`, `DEV`, `GIT`, `FAB`, `SEC`, `ARCH`, `DATA`, `UI`, `DOC`, `KNOW`, `OPS`, `WEB`, `QCC`, `SITE`, `TWIN`) ni altera ninguna de las 73 decisiones normativas aprobadas en el Registro Canónico (`00_MASTER_INDEX.md`).
+1. **Ausencia de Autoridad Normativa:** Este documento no crea autoridad normativa por sí mismo, no contiene decisiones vinculantes, no crea nuevos identificadores canónicos (`GOV`, `DEV`, `GIT`, `FAB`, `SEC`, `ARCH`, `DATA`, `UI`, `DOC`, `KNOW`, `OPS`, `WEB`, `QCC`, `SITE`, `TWIN`, `FIN`) ni altera ninguna de las 75 decisiones normativas aprobadas en el Registro Canónico (`00_MASTER_INDEX.md`).
 2. **Propósito:** Consolidar el inventario de estado técnico, las métricas históricas de madurez, los diagnósticos de componentes, el estado histórico de programas de desarrollo (Fabric Closure Program), los roadmaps aún evolutivos (Universal Web Twin, catálogos de mejoras QCC) y las divergencias documentales detectadas entre la normativa histórica y la evolución del código.
 3. **Interpretación:** Ninguna cifra, porcentaje, fase de roadmap o diagnóstico técnico contenido en esta Fuente Maestra puede interpretarse como una regla de arquitectura ni como una obligación de desarrollo.
 
@@ -107,6 +107,8 @@ La numeración FCP se conserva como trazabilidad histórica. La evolución poste
 
 La resolución `20261129_resolucion_fabric_work_order_factory_gemini_self_healing.md` (`FAB-004`) aprueba iniciar WOF, integrar Gemini y reforzar DAG/Self-Healing sin reabrir FCP/P0. **Autorización de desarrollo ≠ implementación o cierre acreditado.** La primera actuación ordenada es `FAB-WOF-00`, auditoría de capacidades en solo lectura sobre código y ejecuciones activas, con infraestructura estable y entorno aislado. Los carriles Knowledge, IT, Email y QCC/Mercurio deben continuar; WOF constituye el quinto carril, aislado y con promoción progresiva.
 
+Nota de evolución (12/12/2026): la continuidad operativa permanece vigente; ARCH-006 congela temporalmente solo las nuevas evoluciones de Knowledge, IT y QCC, conforme a la actualización estratégica de esta sección.
+
 | Fase | Entregable y gate principal |
 |---|---|
 | WOF-00 | Auditoría de baseline, contratos, DAG, recovery, router, ledger y recursos; reutilización, riesgos y superficies. |
@@ -171,6 +173,42 @@ No se repiten regresiones completas ya acreditadas sin necesidad técnica: se ve
 DAG-05 incorpora los 30 casos de referencia al corpus de validación mediante fixtures sanitizadas, trazabilidad caso→contrato→prueba→resultado, pilotos en aislamiento y regresiones aplicables. Registrar métricas con denominadores: tiempo activo y espera, recuperaciones, intervención manual, regresiones evitadas, bloqueos injustificados, contención, throughput, ocupación de disco y cuota de suscripción. Distinguir consumo de cuota de cargos adicionales facturados. No fijar porcentajes de capacidad sin baseline acreditada.
 
 El detalle íntegro de los 12 requisitos adicionales, el informe Knowledge R6 con su hash y los límites de evidencia se conservan en `01` / `FAB-005` / Adenda 01. No constituye certificación del estado vivo ni autorización operativa.
+
+#### Evolución estratégica — ARCH-006 y FIN-001 (emisión 12/12/2026)
+
+Fuentes: `20261212_resolucion_ARCH-006_motores_transversales_composicion.md` y `20261212_resolucion_FIN-001_financial_intelligence_engine.md`; autoridad normativa consolidada en `02`, referencias de gobierno en `01`. Fabric Core gobierna el desarrollo; las aplicaciones y tecnologías compuestas conservan sus autoridades y no dependen necesariamente de su runtime de desarrollo. Catálogo abierto de once motores (Fabric Core + diez especializados), no declaración de implementación.
+
+**Prioridades vigentes tras ratificación:**
+
+Se mantiene el cierre de WOF como prioridad tecnológica. Conforme a la decisión operativa de Dirección expresada el 12/12/2026, se congela temporalmente el nuevo desarrollo de Knowledge, IT y QCC hasta disponer del nuevo Fabric en condiciones de uso gobernado. Esta pausa se limita a nuevas evoluciones y no deroga la continuidad operativa de FAB-004: no ordena detener servicios, ejecuciones ya autorizadas, ni alterar datos o contratos. Cualquier incidencia operativa crítica seguirá el régimen vigente.
+
+Se establece FIN como primer candidato nuevo para un carril independiente, conforme a su resolución específica FIN-001. No modificará Fabric Core ni los carriles congelados. La selección de Claude, Codex u otro proveedor y las autorizaciones de shell, presupuesto y recursos pertenecen a cada WO y no se convierten en reglas permanentes.
+
+BI se fija como objetivo estratégico previo al lanzamiento de AETERRA: deberá integrar un conjunto suficiente de capacidades acreditadas para evaluar oportunidades, costes, demanda, riesgos y viabilidad. No es requisito que los diez motores especializados estén completamente desarrollados para construir un BI incremental. PIE y las ampliaciones de integración de PR se evaluarán tras el cierre y auditoría de WOF; no se autorizan aquí.
+
+Tras ratificación de esta resolución y ARCH-006, FIN-00 será el primer trabajo autorizado en cuanto a objetivo y alcance de auditoría. Se preparará una WO provider-neutral para Fabric estable, preferentemente ejecutada por Codex mientras se renueva la cuota de Claude, con identidad de baseline, alcance y permisos explícitos. El resultado deberá identificar componentes reutilizables, propuesta de contratos, plan de fases y criterios de aceptación; no modificará código productivo.
+
+FIN dispondrá de un carril independiente con ownership y recursos verificados, sin cambios en Fabric Core ni en Knowledge, IT o QCC durante su congelación de desarrollo. No se usará un candidato WOF no promovido como controlador. El desarrollo de FIN no deberá retrasar el cierre WOF ni ocupar recursos imprescindibles para su certificación.
+
+La selección del proveedor no concede permisos adicionales. Si el adaptador Codex requiere shell, se comprobará el contrato efectivo y se solicitará autorización acotada para esa WO antes de cualquier ejecución. No se habilitará una shell global ni se eludirán los guards. Los cambios de implementación después de FIN-00 requerirán sus respectivas WO y scopes autorizados. No se autorizan merge, push o activación productiva por esta resolución.
+
+##### Programa FIN (plan inicial; sujeto a FIN-00)
+
+| Fase propuesta | Alcance y gate |
+|---|---|
+| FIN-00 · Capability Audit | Inspección real de repositorios, servicios económicos, conciliación, persistencia, contratos, tests y reporting reutilizable. Clasificación REUSE / EXTEND / MISSING / OUT_OF_SCOPE; ownership, baseline Git, dependencias y WO propuestas. Solo lectura sobre código y datos de producción. |
+| FIN-01 · Foundation | Contratos mínimos y tipos monetarios, periodos, hechos, supuestos, escenarios, procedencia y errores; pruebas deterministas. |
+| FIN-02 · Treasury & Unit Economics | Caja, ingresos, costes, márgenes y equilibrio; comparación con casos de referencia calculados independientemente. |
+| FIN-03 · Forecast & Scenario | Proyecciones temporales, presupuestos, desviaciones, sensibilidad y escenarios reproducibles. |
+| FIN-04 · Debt & Risk | Calendarios de deuda, servicio financiero, riesgo y umbrales; simulación sin contratar ni mover dinero. |
+| FIN-05 · Adapters & Group View | Adaptadores autorizados, lectura, normalización, aislamiento y vista analítica por sociedad; integración incremental según fuentes disponibles. |
+| FIN-06 · BI Contract & AETERRA Pilot | Contrato de consumo de BI y caso de viabilidad AETERRA sobre datos sintéticos o expresamente autorizados. Regresión conjunta y auditoría. |
+| FIN-07 · Closure | Validación integral del alcance implementado, seguridad, documentación, evidencias, revisión y promoción gobernada. |
+
+La numeración de fases es orientativa; el DAG real y los límites de cada WO se decidirán tras FIN-00. No se afirma que todas las capacidades requieran código nuevo ni se autorizan refactorizaciones generales. El ID normativo FIN-001 es distinto de la fase técnica FIN-01.
+
+No se acredita avance técnico, activación productiva o autorización de operaciones financieras. El marco no presupone pertenencia societaria de Quesada Abogados a Global Moviliti Group.
+
 
 ### 2. Universal Web Twin Program (UWT)
 
@@ -290,6 +328,9 @@ Las siguientes divergencias son **informativas**. No modifican por sí mismas la
 
 13. **Dogfood Knowledge y resiliencia Fabric Core — FORMALIZADOS COMO ADENDA 01 DE FAB-005**
    - `20261208_FAB-005_ADENDA-01_KNOWLEDGE.md` amplía el corpus inicial a 30 referencias, conserva fases y gates; triage incremental y certificación DAG-05. No se presume implementación ni se autoriza ejecución, promoción o eliminación de recursos.
+
+14. **Motores transversales y FIN — FORMALIZADOS tras ratificación conjunta**
+    - `ARCH-006` y `FIN-001`: marco componible, FIN-00 como auditoría inicial; WOF mantiene prioridad, pausa de nuevas evoluciones Knowledge/IT/QCC sin detener operación autorizada. No se presume implementación ni aprobación de otros motores.
 
 ---
 
